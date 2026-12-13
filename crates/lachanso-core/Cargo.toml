@@ -1,0 +1,13 @@
+[package]
+name = "lachanso-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+url.workspace = true
+once_cell.workspace = true
+unicode-normalization.workspace = true
+thiserror.workspace = true

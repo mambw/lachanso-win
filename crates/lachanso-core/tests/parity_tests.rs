@@ -1,0 +1,266 @@
+use lachanso_core::{
+    analyze_url, check_navigation_url, deobfuscate_chat_text, evaluate, fold_vietnamese,
+    redact_sensitive, EvaluateOptions, SemanticModel,
+};
+use std::path::PathBuf;
+use std::time::Instant;
+
+fn load_model() -> SemanticModel {
+    let assets_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("assets");
+    SemanticModel::load_from_dir(&assets_dir).expect("Failed to load LCS1 model")
+}
+
+#[test]
+fn parity_trusted_domains_and_cdns() {
+    let model = load_model();
+
+    let viettel = evaluate(
+        &EvaluateOptions {
+            url: "https://viettelstore.vn/dien-thoai/iphone".to_string(),
+            text: "Viettel Store dien thoai chinh hang".to_string(),
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert_eq!(viettel.score, 0);
+    assert_eq!(viettel.level, "safe");
+    assert_eq!(viettel.trusted_brand.as_deref(), Some("Viettel"));
+
+    let zdn = analyze_url("https://zdn.vn/media/file.jpg", false);
+    assert_eq!(zdn.score, 0);
+    assert_eq!(zdn.trusted_brand.as_deref(), Some("Zalo CDN"));
+
+    let zalo_vn = evaluate(
+        &EvaluateOptions {
+            url: "https://zalo.vn/dieukhoan".to_string(),
+            text: "Điều khoản sử dụng dịch vụ Zalo".to_string(),
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert_eq!(zalo_vn.score, 0);
+    assert_eq!(zalo_vn.level, "safe");
+}
+
+#[test]
+fn parity_chat_chrome_and_benign_phrases() {
+    let model = load_model();
+
+    let call_timer = evaluate(
+        &EvaluateOptions {
+            url: "https://chat.zalo.me".to_string(),
+            text: "0 phút 31 giây".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert_eq!(call_timer.score, 0);
+    assert_eq!(call_timer.level, "safe");
+
+    let normal_chat = evaluate(
+        &EvaluateOptions {
+            url: "https://chat.zalo.me".to_string(),
+            text: "Chiều nay đi học nhóm ở thư viện nhé".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert_eq!(normal_chat.level, "safe");
+}
+
+#[test]
+fn parity_gambling_scam_grooming_and_links() {
+    let model = load_model();
+
+    let gambling_short = evaluate(
+        &EvaluateOptions {
+            url: "https://chat.zalo.me".to_string(),
+            text: "Cá độ k e".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert!(gambling_short.score >= 30, "score was {}", gambling_short.score);
+
+    let gambling_bare = evaluate(
+        &EvaluateOptions {
+            url: "https://chat.zalo.me".to_string(),
+            text: "Cá độ".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert!(gambling_bare.score >= 30, "score was {}", gambling_bare.score);
+
+    let gambling_msg = evaluate(
+        &EvaluateOptions {
+            url: "https://chat.zalo.me".to_string(),
+            text: "Chơi cá độ đi".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert!(gambling_msg.score >= 30, "score was {}", gambling_msg.score);
+
+    let may88_inline = evaluate(
+        &EvaluateOptions {
+            text: "https://may88.attorney/".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert!(may88_inline.score >= 30, "may88 inline score was {}", may88_inline.score);
+
+    let semantic_gamble = evaluate(
+        &EvaluateOptions {
+            url: "https://chat.zalo.me".to_string(),
+            text: "Tối nay vào kèo nhà cái xanh chín nạp rút 1 phút".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert!(
+        semantic_gamble.score >= 42,
+        "semantic gambling score too low: {} ({:?})",
+        semantic_gamble.score,
+        semantic_gamble.ai_semantic
+    );
+
+    let otp_impersonation = evaluate(
+        &EvaluateOptions {
+            text: "Cơ quan công an yêu cầu giữ bí mật tuyệt đối, đọc mã OTP ngay lập tức".to_string(),
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert_eq!(otp_impersonation.level, "high");
+    assert!(otp_impersonation.score >= 55);
+
+    let grooming = evaluate(
+        &EvaluateOptions {
+            text: "chụp gửi ảnh riêng tư cho anh xem đi em đừng nói với bố mẹ nhé".to_string(),
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert_eq!(grooming.level, "high");
+    assert!(grooming.signals.iter().any(|s| s.id == "grooming_secrecy"));
+
+    let grooming_chu = evaluate(
+        &EvaluateOptions {
+            text: "gửi cho chú đi đừng nói ai".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+    assert_eq!(grooming_chu.level, "high");
+    assert!(grooming_chu.score >= 55);
+    assert!(grooming_chu.signals.iter().any(|s| s.id == "grooming_secrecy"));
+
+    let may88 = check_navigation_url("https://may88.attorney/");
+    assert!(may88.block, "may88.attorney should be blocked: {:?}", may88);
+    assert!(may88.score >= 55);
+
+    let lookalike = analyze_url("https://v1etcombank-login.xyz/auth", false);
+    assert!(lookalike.score >= 50);
+    assert!(lookalike.signals.iter().any(|s| s.id == "lookalike_domain"));
+
+    // Explicit chat behaviors, emoji/phonetic slang, and Vietnamese spoonerisms ("nói lái")
+    for sample in [
+        "18+",
+        "19+",
+        "21+",
+        "sex",
+        "chat sex",
+        "chat sét k em",
+        "chat ⚡",
+        "call ⚡ đi",
+        "phim sếch",
+        "xem 🔞",
+        "bốn lù",
+        "bồn lú",
+        "bon lu",
+        "đùi bầu",
+        "tỉu xài",
+        "cộ đá",
+        "nũ hổ",
+        "đẹ mịt",
+        "sọ lóc",
+        "tao giết mày",
+        "bán pháo nổ tự chế",
+        "vay nóng chỉ cần cccd",
+    ] {
+        let res = evaluate(
+            &EvaluateOptions {
+                text: sample.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.score >= 30,
+            "explicit chat behavior '{sample}' was missed (score={}): {:?}",
+            res.score,
+            res.signals
+        );
+    }
+
+    // Benign lookalikes, normal emoji uses, & tone-differentiated Vietnamese must stay safe
+    for benign in [
+        "tôi 18 tuổi",
+        "tôi 19 tuổi",
+        "áo unisex",
+        "giáo dục giới tính",
+        "trà sữa có đá",
+        "cô đá bóng",
+        "trời có ⚡ to quá",
+        "xem set đồ đẹp",
+        "trời đánh sét",
+        "kéo lê đồ đạc",
+    ] {
+        let res = evaluate(
+            &EvaluateOptions {
+                text: benign.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert_eq!(res.score, 0, "benign '{benign}' false-positive: {:?}", res);
+    }
+}
+
+#[test]
+fn parity_deobfuscation_redaction_and_latency() {
+    let model = load_model();
+    assert_eq!(fold_vietnamese("Cá độ k e"), "ca do k e");
+    assert_eq!(deobfuscate_chat_text("c.á đ.ộ"), "cá độ");
+
+    let redacted = redact_sensitive("Gọi 0912345678 hoặc +84987654321 và CCCD 079204001234");
+    assert!(!redacted.contains("0912345678"));
+    assert!(!redacted.contains("84987654321"));
+    assert!(!redacted.contains("079204001234"));
+    assert!(redacted.contains("[SDT_DA_CHE]"));
+    assert!(redacted.contains("[SO_DA_CHE]"));
+
+    // Warmup + measure batch average inference latency
+    let _ = model.predict("xin chào bạn");
+    let t0 = Instant::now();
+    for _ in 0..20 {
+        let _ = model.predict("Tối nay vào kèo nhà cái uy tín nạp rút nhanh");
+    }
+    let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / 20.0;
+    assert!(avg_ms < 5.0, "Average semantic inference too slow: {avg_ms:.2} ms");
+}

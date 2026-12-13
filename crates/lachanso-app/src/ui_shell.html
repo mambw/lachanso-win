@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lá Chắn Số — Bảo vệ máy tính</title>
+    <style>
+      /*__EXT_CSS__*/
+      html, body {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #0f172a;
+      }
+      body.app-popup {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100vh;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: none;
+        border-radius: 0;
+        background: var(--surface-subtle);
+      }
+      .popup-header {
+        flex-shrink: 0;
+        user-select: none;
+      }
+      .tabs {
+        flex-shrink: 0;
+      }
+      .popup-body {
+        flex: 1;
+        overflow-y: auto;
+        overflow-x: hidden;
+      }
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .win-min-btn {
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        color: #fff;
+        border-radius: 6px;
+        width: 24px;
+        height: 24px;
+        cursor: pointer;
+        font-size: 13px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .win-min-btn:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      .ext-banner {
+        border-radius: var(--radius);
+        padding: 10px 12px;
+        margin-bottom: 10px;
+        border: 1px solid var(--warn-border);
+        background: var(--warn-bg);
+      }
+      .ext-banner.is-ok {
+        border-color: var(--safe-border);
+        background: var(--safe-bg);
+      }
+      .ext-banner__head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+        font-weight: 700;
+        font-size: 12.5px;
+      }
+      .ext-pill {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(217, 119, 6, 0.16);
+        color: var(--warn-fg);
+      }
+      .ext-banner.is-ok .ext-pill {
+        background: rgba(5, 150, 105, 0.16);
+        color: var(--safe-fg);
+      }
+      .ext-inline-row {
+        display: flex;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .ext-inline-row .btn {
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .ext-inline-row .input {
+        margin-top: 0;
+        padding: 6px 8px;
+        font-size: 12px;
+        min-width: 0;
+      }
+      .btn--xs {
+        padding: 5px 9px;
+        font-size: 11.5px;
+        min-height: 28px;
+      }
+      .wl-chip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 9px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--surface-subtle);
+        margin-top: 6px;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body class="app-popup">
+    <header class="popup-header">
+      <div class="topbar">
+        <div class="brand">
+          <div class="brand-collab">
+            <span class="brand-logo-app" aria-label="Lá Chắn Số">/*__APP_LOGO_SVG__*/</span>
+            <span class="brand-collab__x" aria-hidden="true">×</span>
+            <img src="data:image/png;base64,/*__SCHOOL_B64__*/" class="brand-logo-school" alt="THPT Trần Kỳ Phong" />
+          </div>
+          <div class="brand-stack">
+            <div class="brand-title">Lá Chắn Số</div>
+            <div class="brand-sub">THPT Trần Kỳ Phong</div>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span class="live-pill" id="mode-pill"><span class="live-dot"></span><span id="mode-pill-text">Bảo vệ máy tính</span></span>
+          <button id="btn-win-hide" class="win-min-btn" type="button" title="Thu gọn xuống khay">−</button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Chức năng chính">
+      <button id="tabbtn-pc" class="tab-btn" role="tab" aria-selected="true" data-tab="pc">Máy tính</button>
+      <button id="tabbtn-check" class="tab-btn" role="tab" aria-selected="false" data-tab="check">Kiểm tra</button>
+      <button id="tabbtn-logs" class="tab-btn" role="tab" aria-selected="false" data-tab="logs">Nhật ký</button>
+      <button id="tabbtn-settings" class="tab-btn" role="tab" aria-selected="false" data-tab="settings">Cài đặt</button>
+    </nav>
+
+    <main class="popup-body">
+      <!-- Tab 1: Bảo vệ máy tính & Song song Extension -->
+      <section id="tab-pc" class="tab-panel">
+        <div class="tier-grid" aria-label="Kiến trúc AI cục bộ">
+          <div class="tier-chip"><strong>Tầng 1A · Luật</strong><span>&lt; 1 ms</span></div>
+          <div class="tier-chip"><strong>Tầng 1B · BGE-M3</strong><span>2,32 MB</span></div>
+          <div class="tier-chip"><strong>cua-UIA · Win32</strong><span>Song song</span></div>
+        </div>
+
+        <div id="pc-status" class="status-box" data-level="safe">
+          <div class="status-box__head">
+            <span class="status-box__head-left" id="pc-head">Bảo vệ máy tính đang bật</span>
+            <span class="score-pill" id="pc-badge">Đang chạy</span>
+          </div>
+          <div class="score-meter" aria-hidden="true">
+            <div class="score-meter__fill" id="pc-meter-fill" style="width: 100%"></div>
+          </div>
+          <ul class="signal-list" id="pc-capabilities">
+            <li>Giám sát cửa sổ chat Native (Zalo, Discord, Messenger, Telegram, WhatsApp...) bằng UIA tiết kiệm tài nguyên.</li>
+            <li>Tự động kiểm tra liên kết và nội dung vừa sao chép vào bảng tạm (Clipboard).</li>
+            <li>Dự phòng thanh địa chỉ trình duyệt khi Extension chưa kết nối.</li>
+          </ul>
+        </div>
+
+        <div class="btn-stack-actions">
+          <button id="btn-toggle-pc" class="btn btn--primary btn--full" type="button">Tạm dừng Bảo vệ máy tính</button>
+        </div>
+
+        <div id="ext-banner" class="ext-banner card--spaced">
+          <div class="ext-banner__head">
+            <span>Extension trình duyệt</span>
+            <span id="ext-pill" class="ext-pill">Chưa kết nối</span>
+          </div>
+          <div id="ext-desc" class="muted" style="font-size:12px;">
+            Cần cài &amp; bật Extension trình duyệt (Cốc Cốc, Chrome, Edge) để bảo vệ toàn diện trang web, tìm kiếm và liên kết ẩn chạy song song.
+          </div>
+          <div class="ext-inline-row">
+            <button id="btn-open-ext" class="btn btn--xs" type="button">Mở thư mục Extension</button>
+            <input id="ext-id-input" class="input" type="text" placeholder="ID Extension (32 ký tự)..." />
+            <button id="btn-connect-ext" class="btn btn--primary btn--xs" type="button">Kết nối</button>
+          </div>
+          <div id="ext-note" class="muted" style="font-size:11.5px; margin-top:5px;" hidden></div>
+        </div>
+      </section>
+
+      <!-- Tab 2: Kiểm tra nhanh ngoại tuyến -->
+      <section id="tab-check" class="tab-panel" hidden>
+        <div class="card">
+          <span class="overline">Kiểm tra nhanh nội dung</span>
+          <label class="field-label" for="paste-input">Dán tin nhắn, đường dẫn nghi ngờ để phân tích cục bộ (&lt; 2 ms)</label>
+          <textarea id="paste-input" class="textarea" placeholder="Ví dụ: Tối nay vào kèo nhà cái xanh chín... hoặc https://may88.attorney/"></textarea>
+          <div class="btn-row">
+            <button id="btn-check-local" class="btn btn--primary btn--grow" type="button">Kiểm tra ngay</button>
+            <button id="btn-check-clear" class="btn" type="button">Xoá</button>
+          </div>
+        </div>
+
+        <div id="check-result" class="status-box" data-level="safe" hidden>
+          <div class="status-box__head">
+            <span class="status-box__head-left" id="check-head">An toàn</span>
+            <span class="score-pill" id="check-score">0/100</span>
+          </div>
+          <div class="score-meter" aria-hidden="true">
+            <div class="score-meter__fill" id="check-meter-fill" style="width: 4%"></div>
+          </div>
+          <ul class="signal-list" id="check-signals"></ul>
+          <div class="btn-row">
+            <button id="btn-speak-result" class="btn btn--compact" type="button">Đọc to cảnh báo</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: Nhật ký & Tin cậy -->
+      <section id="tab-logs" class="tab-panel" hidden>
+        <div class="card">
+          <div class="panel-head">
+            <div>
+              <span class="overline overline--tight">Lịch sử ẩn danh (che SĐT/CCCD)</span>
+              <h2 class="card__title card__title--compact">Nhật ký cảnh báo gần đây</h2>
+            </div>
+            <span id="logs-count" class="score-pill">0</span>
+          </div>
+          <div id="logs-list" class="log-list">
+            <div class="muted">Chưa có cảnh báo nào.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 4: Cài đặt -->
+      <section id="tab-settings" class="tab-panel" hidden>
+        <div class="card">
+          <span class="overline">Tùy chọn bảo vệ máy tính</span>
+          <h2 class="card__title">Cơ chế giám sát Windows</h2>
+          <label class="check-row">
+            <input id="cfg-comp" type="checkbox" />
+            <span>Bảo vệ máy tính (ứng dụng nhắn tin native &amp; hệ thống)</span>
+          </label>
+          <label class="check-row">
+            <input id="cfg-clip" type="checkbox" />
+            <span>Quét tự động bảng tạm (Clipboard) khi sao chép</span>
+          </label>
+          <label class="check-row">
+            <input id="cfg-fb" type="checkbox" />
+            <span>Dự phòng thanh địa chỉ trình duyệt khi thiếu Extension</span>
+          </label>
+          <label class="check-row">
+            <input id="cfg-tts" type="checkbox" />
+            <span>Đọc cảnh báo nguy hiểm cao bằng giọng nói (TTS)</span>
+          </label>
+        </div>
+
+        <div class="card">
+          <span class="overline">Danh sách tin cậy (Whitelist)</span>
+          <h2 class="card__title">Tên miền được bỏ qua cảnh báo</h2>
+          <div class="ext-inline-row" style="margin-top:0;">
+            <input id="wl-add-input" class="input" type="text" placeholder="Ví dụ: example.com" />
+            <button id="btn-wl-add" class="btn btn--primary btn--xs" type="button">Thêm</button>
+          </div>
+          <div id="wl-list" style="margin-top:8px;">
+            <div class="muted" style="font-size:12px;">Chưa có tên miền nào.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="btn-row" style="margin-top:0;">
+            <button id="btn-quit-app" class="btn btn--danger btn--full" type="button">Thoát hoàn toàn Lá Chắn Số</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        function sendIpc(payload) {
+          if (window.ipc && typeof window.ipc.postMessage === 'function') {
+            window.ipc.postMessage(JSON.stringify(payload));
+          }
+        }
+
+        function escHtml(s) {
+          return String(s || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+
+        function switchTab(tabName) {
+          document.querySelectorAll('.tab-btn').forEach(function (btn) {
+            btn.setAttribute('aria-selected', btn.dataset.tab === tabName ? 'true' : 'false');
+          });
+          document.querySelectorAll('.tab-panel').forEach(function (panel) {
+            panel.hidden = panel.id !== 'tab-' + tabName;
+          });
+        }
+
+        document.querySelectorAll('.tab-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            switchTab(btn.dataset.tab);
+          });
+        });
+
+        document.getElementById('btn-win-hide').addEventListener('click', function () {
+          sendIpc({ cmd: 'hide_flyout' });
+        });
+        document.getElementById('btn-toggle-pc').addEventListener('click', function () {
+          sendIpc({ cmd: 'toggle_protection' });
+        });
+        document.getElementById('btn-open-ext').addEventListener('click', function () {
+          sendIpc({ cmd: 'open_extension_folder' });
+        });
+        document.getElementById('btn-connect-ext').addEventListener('click', function () {
+          var id = document.getElementById('ext-id-input').value.trim();
+          sendIpc({ cmd: 'register_extension_id', extension_id: id });
+        });
+
+        document.getElementById('btn-check-local').addEventListener('click', function () {
+          var text = document.getElementById('paste-input').value.trim();
+          if (text) sendIpc({ cmd: 'check_text', text: text });
+        });
+        document.getElementById('btn-check-clear').addEventListener('click', function () {
+          document.getElementById('paste-input').value = '';
+          document.getElementById('check-result').hidden = true;
+        });
+        document.getElementById('btn-speak-result').addEventListener('click', function () {
+          var head = document.getElementById('check-head').textContent;
+          sendIpc({ cmd: 'speak_text', text: head });
+        });
+
+        document.getElementById('cfg-comp').addEventListener('change', function (e) {
+          sendIpc({ cmd: 'set_flag', key: 'computer_protection_enabled', value: e.target.checked });
+        });
+        document.getElementById('cfg-clip').addEventListener('change', function (e) {
+          sendIpc({ cmd: 'set_flag', key: 'clipboard_guard_enabled', value: e.target.checked });
+        });
+        document.getElementById('cfg-fb').addEventListener('change', function (e) {
+          sendIpc({ cmd: 'set_flag', key: 'browser_fallback_enabled', value: e.target.checked });
+        });
+        document.getElementById('cfg-tts').addEventListener('change', function (e) {
+          sendIpc({ cmd: 'set_flag', key: 'tts_enabled', value: e.target.checked });
+        });
+        document.getElementById('btn-wl-add').addEventListener('click', function () {
+          var host = document.getElementById('wl-add-input').value.trim();
+          if (host) {
+            sendIpc({ cmd: 'add_whitelist', host: host });
+            document.getElementById('wl-add-input').value = '';
+          }
+        });
+        document.getElementById('btn-quit-app').addEventListener('click', function () {
+          sendIpc({ cmd: 'quit_app' });
+        });
+
+        window.__LCS_SWITCH_TAB__ = switchTab;
+
+        window.__LCS_CHECK_RESULT__ = function (res) {
+          var box = document.getElementById('check-result');
+          box.hidden = false;
+          box.dataset.level = res.level || 'safe';
+          document.getElementById('check-head').textContent = res.level_label || 'An toàn';
+          document.getElementById('check-score').textContent = (res.score || 0) + '/100';
+          document.getElementById('check-meter-fill').style.width = Math.max(4, res.score || 0) + '%';
+          var ul = document.getElementById('check-signals');
+          if (!res.signals || res.signals.length === 0) {
+            ul.innerHTML = '<li>Không phát hiện dấu hiệu lừa đảo hoặc cá độ.</li>';
+          } else {
+            ul.innerHTML = res.signals.slice(0, 5).map(function (s) {
+              return '<li>' + escHtml(s.title) + '</li>';
+            }).join('');
+          }
+        };
+
+        window.__LCS_UPDATE__ = function (st) {
+          var compOn = !!st.computer_protection_enabled;
+          var extActive = !!st.extension_active;
+
+          var pillText = document.getElementById('mode-pill-text');
+          pillText.textContent = !compOn
+            ? 'Đang tạm dừng'
+            : extActive
+              ? 'Song song Extension'
+              : 'Bảo vệ máy tính';
+
+          var pcBox = document.getElementById('pc-status');
+          pcBox.dataset.level = !compOn ? 'medium' : 'safe';
+          document.getElementById('pc-head').textContent = compOn
+            ? 'Bảo vệ máy tính đang bật'
+            : 'Bảo vệ máy tính đang tạm dừng';
+          document.getElementById('pc-badge').textContent = compOn ? 'Đang chạy' : 'Tạm dừng';
+          document.getElementById('pc-meter-fill').style.width = compOn ? '100%' : '20%';
+          document.getElementById('btn-toggle-pc').textContent = compOn
+            ? 'Tạm dừng Bảo vệ máy tính'
+            : 'Bật lại Bảo vệ máy tính';
+
+          var extBanner = document.getElementById('ext-banner');
+          extBanner.classList.toggle('is-ok', extActive);
+          document.getElementById('ext-pill').textContent = extActive
+            ? 'Đã kết nối · Song song'
+            : 'Chưa kết nối';
+          document.getElementById('ext-desc').textContent = extActive
+            ? 'Extension đang chạy song song trong trình duyệt' + (st.extension_id ? ' (ID: ' + st.extension_id + ')' : '') + '.'
+            : 'Cần cài & bật Extension trình duyệt (Cốc Cốc, Chrome, Edge) để bảo vệ toàn diện trang web, tìm kiếm và liên kết ẩn chạy song song.';
+
+          if (st.extension_id && !document.getElementById('ext-id-input').value) {
+            document.getElementById('ext-id-input').value = st.extension_id;
+          }
+          var noteEl = document.getElementById('ext-note');
+          if (st.status_note) {
+            noteEl.hidden = false;
+            noteEl.textContent = st.status_note;
+          } else {
+            noteEl.hidden = true;
+          }
+
+          document.getElementById('cfg-comp').checked = compOn;
+          document.getElementById('cfg-clip').checked = !!st.clipboard_guard_enabled;
+          document.getElementById('cfg-fb').checked = !!st.browser_fallback_enabled;
+          document.getElementById('cfg-tts').checked = !!st.tts_enabled;
+
+          var alerts = Array.isArray(st.recent_alerts) ? st.recent_alerts : [];
+          document.getElementById('logs-count').textContent = String(alerts.length);
+          var logsEl = document.getElementById('logs-list');
+          if (alerts.length === 0) {
+            logsEl.innerHTML = '<div class="muted">Chưa có cảnh báo nào.</div>';
+          } else {
+            logsEl.innerHTML = alerts.slice(0, 20).map(function (a) {
+              var badgeCls = a.level === 'high' ? 'danger' : 'warn';
+              var trustBtn = a.hostname
+                ? '<button class="btn btn--xs" data-wl="' + escHtml(a.hostname) + '">Tin cậy</button>'
+                : '';
+              return (
+                '<div class="log-item">' +
+                  '<div class="log-item__top">' +
+                    '<span class="log-item__host">' + escHtml(a.source + ' · ' + a.app_name) + '</span>' +
+                    '<span class="score-pill" style="background:' + (badgeCls === 'danger' ? 'var(--danger-bg);color:var(--danger-fg)' : 'var(--warn-bg);color:var(--warn-fg)') + '">' + (a.score || 0) + '/100</span>' +
+                  '</div>' +
+                  '<div class="log-item__meta">' + escHtml(a.timestamp + ' — ' + a.level_label) + '</div>' +
+                  (a.snippet_redacted ? '<div class="muted" style="font-size:11.5px;margin-top:3px;word-break:break-word;">' + escHtml(a.snippet_redacted) + '</div>' : '') +
+                  (trustBtn ? '<div style="margin-top:5px;">' + trustBtn + '</div>' : '') +
+                '</div>'
+              );
+            }).join('');
+            logsEl.querySelectorAll('[data-wl]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                sendIpc({ cmd: 'add_whitelist', host: btn.getAttribute('data-wl') });
+              });
+            });
+          }
+
+          var wl = Array.isArray(st.whitelist) ? st.whitelist : [];
+          var wlEl = document.getElementById('wl-list');
+          if (wl.length === 0) {
+            wlEl.innerHTML = '<div class="muted" style="font-size:12px;">Chưa có tên miền nào.</div>';
+          } else {
+            wlEl.innerHTML = wl.map(function (h) {
+              return '<div class="wl-chip"><span>' + escHtml(h) + '</span><button class="btn btn--xs" data-rm-wl="' + escHtml(h) + '">Xoá</button></div>';
+            }).join('');
+            wlEl.querySelectorAll('[data-rm-wl]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                sendIpc({ cmd: 'remove_whitelist', host: btn.getAttribute('data-rm-wl') });
+              });
+            });
+          }
+        };
+
+        document.addEventListener('DOMContentLoaded', function () {
+          sendIpc({ cmd: 'ready' });
+        });
+      })();
+    </script>
+  </body>
+</html>

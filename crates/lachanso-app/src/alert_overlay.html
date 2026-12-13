@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #313338;
+        overflow: hidden;
+        font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+        user-select: none;
+      }
+      .wrap {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 0;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: #dc2626;
+        color: #ffffff;
+        font-size: 11.5px;
+        font-weight: 700;
+        line-height: 1.35;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .pill.is-medium {
+        background: #d97706;
+      }
+      .pill__arrow {
+        font-size: 10px;
+        opacity: 0.92;
+      }
+      .pill__close {
+        margin-left: 2px;
+        padding: 0 3px;
+        border: none;
+        background: rgba(255, 255, 255, 0.18);
+        color: #fff;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1.3;
+        cursor: pointer;
+      }
+      .pill__close:hover {
+        background: rgba(255, 255, 255, 0.32);
+      }
+      .card {
+        width: 312px;
+        background: rgba(15, 23, 42, 0.97);
+        color: #f8fafc;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-left: 3.5px solid #dc2626;
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 11.5px;
+        line-height: 1.42;
+        box-sizing: border-box;
+      }
+      .card.is-medium {
+        border-left-color: #d97706;
+      }
+      .card.is-light {
+        background: #ffffff;
+        color: #0f172a;
+        border: 1px solid #cbd5e1;
+        border-left: 3.5px solid #dc2626;
+      }
+      .card.is-light.is-medium {
+        border-left-color: #d97706;
+      }
+      .card__head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+      .card__title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 700;
+        font-size: 12px;
+        color: #fff;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .card.is-light .card__title {
+        color: #0f172a;
+      }
+      .card__badge {
+        font-variant-numeric: tabular-nums;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(220, 38, 38, 0.24);
+        color: #fecaca;
+        flex-shrink: 0;
+      }
+      .card.is-medium .card__badge {
+        background: rgba(217, 119, 6, 0.24);
+        color: #fde68a;
+      }
+      .card.is-light .card__badge {
+        background: #fee2e2;
+        color: #991b1b;
+      }
+      .card.is-light.is-medium .card__badge {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      .card__snippet {
+        font-size: 11px;
+        color: #fde68a;
+        margin: 0 0 6px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.06);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .card.is-light .card__snippet {
+        background: #fefce8;
+        color: #854d0e;
+        border: 1px solid #fde68a;
+      }
+      .card__list {
+        margin: 0 0 7px 16px;
+        padding: 0;
+        color: #e2e8f0;
+      }
+      .card.is-light .card__list {
+        color: #334155;
+      }
+      .card__list li {
+        margin-bottom: 2px;
+      }
+      .card__advice {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        padding: 5px 8px;
+        border-radius: 7px;
+        font-size: 11px;
+        color: #f1f5f9;
+        margin-bottom: 8px;
+      }
+      .card.is-light .card__advice {
+        background: #f8fafc;
+        border-color: #e2e8f0;
+        color: #1e293b;
+      }
+      .card__actions {
+        display: flex;
+        gap: 6px;
+      }
+      .btn {
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.1);
+        color: #f8fafc;
+      }
+      .card.is-light .btn {
+        border-color: #cbd5e1;
+        background: #f1f5f9;
+        color: #0f172a;
+      }
+      .btn--accent, .card.is-light .btn--accent {
+        border: none;
+        background: #dc2626;
+        color: #fff;
+      }
+      .card.is-medium .btn--accent, .card.is-light.is-medium .btn--accent {
+        background: #d97706;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div id="pill" class="pill" title="Nhấn để xem chi tiết đoạn bị cảnh báo">
+        <span id="pill-text">Cảnh báo cao · 0/100</span>
+        <span id="pill-arrow" class="pill__arrow">▾</span>
+        <button id="pill-close" class="pill__close" type="button" title="Đóng">×</button>
+      </div>
+      <div id="card" class="card" hidden>
+        <div class="card__head">
+          <div id="card-title" class="card__title">Cảnh báo</div>
+          <span id="card-score" class="card__badge">0/100</span>
+        </div>
+        <div id="card-snippet" class="card__snippet" hidden></div>
+        <ul id="card-reasons" class="card__list"></ul>
+        <div class="card__advice">
+          <strong>Không gửi OTP / tiền.</strong> Xác minh: Người thân / GVCN · <strong>113</strong> / <strong>111</strong>
+        </div>
+        <div class="card__actions">
+          <button id="btn-speak" class="btn btn--accent" type="button">Đọc</button>
+          <button id="btn-close" class="btn" type="button">Đóng</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var expanded = false;
+        function send(cmd) {
+          if (window.ipc && typeof window.ipc.postMessage === 'function') {
+            window.ipc.postMessage(JSON.stringify(cmd));
+          }
+        }
+        function measureAndSend(cmdName, extra) {
+          requestAnimationFrame(function () {
+            var wrap = document.querySelector('.wrap');
+            var w = wrap ? Math.ceil(wrap.scrollWidth) : 290;
+            var h = wrap ? Math.ceil(wrap.scrollHeight) : (expanded ? 280 : 28);
+            var payload = Object.assign({ cmd: cmdName, w: w, h: h }, extra || {});
+            send(payload);
+          });
+        }
+        function setExpanded(next) {
+          expanded = !!next;
+          document.getElementById('card').hidden = !expanded;
+          document.getElementById('pill-arrow').textContent = expanded ? '▴' : '▾';
+          measureAndSend('alert_toggle_expand', { expanded: expanded });
+        }
+        document.getElementById('pill').addEventListener('click', function (e) {
+          if (e.target && e.target.id === 'pill-close') return;
+          setExpanded(!expanded);
+        });
+        document.getElementById('pill-close').addEventListener('click', function (e) {
+          e.stopPropagation();
+          send({ cmd: 'alert_close' });
+        });
+        document.getElementById('btn-close').addEventListener('click', function () {
+          send({ cmd: 'alert_close' });
+        });
+        document.getElementById('btn-speak').addEventListener('click', function () {
+          send({ cmd: 'alert_speak' });
+        });
+
+        window.__LCS_SET_ALERT__ = function (a) {
+          expanded = !!a.expanded;
+          if (a.bg_hex) {
+            document.documentElement.style.background = a.bg_hex;
+            document.body.style.background = a.bg_hex;
+          }
+          var isMed = a.level !== 'high';
+          var pill = document.getElementById('pill');
+          var card = document.getElementById('card');
+          pill.classList.toggle('is-medium', isMed);
+          card.classList.toggle('is-medium', isMed);
+          card.classList.toggle('is-light', !!a.is_light_bg);
+
+          var label = isMed ? 'Nghi ngờ' : 'Cảnh báo cao';
+          document.getElementById('pill-text').textContent = label + ' · ' + (a.score || 0) + '/100 · ' + (a.app_name || '');
+          document.getElementById('card-title').textContent = a.title || label;
+          document.getElementById('card-score').textContent = (a.score || 0) + '/100';
+
+          var snipEl = document.getElementById('card-snippet');
+          if (a.snippet) {
+            snipEl.hidden = false;
+            snipEl.textContent = 'Đoạn cảnh báo: “' + a.snippet + '”';
+            snipEl.title = a.snippet;
+          } else {
+            snipEl.hidden = true;
+          }
+
+          var ul = document.getElementById('card-reasons');
+          ul.innerHTML = '';
+          var reasons = Array.isArray(a.reasons) && a.reasons.length ? a.reasons.slice(0, 3) : ['Phát hiện dấu hiệu bất thường.'];
+          reasons.forEach(function (r) {
+            var li = document.createElement('li');
+            li.textContent = r;
+            ul.appendChild(li);
+          });
+
+          card.hidden = !expanded;
+          document.getElementById('pill-arrow').textContent = expanded ? '▴' : '▾';
+          measureAndSend('alert_toggle_expand', { expanded: expanded });
+        };
+
+        document.addEventListener('DOMContentLoaded', function () {
+          send({ cmd: 'alert_ready' });
+        });
+      })();
+    </script>
+  </body>
+</html>
