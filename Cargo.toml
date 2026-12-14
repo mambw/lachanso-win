@@ -4,6 +4,7 @@ members = [
   "crates/lachanso-core",
   "crates/lachanso-driver",
   "crates/lachanso-app",
+  "crates/lachanso-setup",
 ]
 
 [workspace.package]

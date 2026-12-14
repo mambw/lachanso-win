@@ -2,10 +2,15 @@
 
 Ứng dụng bảo vệ máy tính thuần Rust dành cho Windows, chạy song song cùng Extension trình duyệt ([`mambw/lachanso-desktop`](https://github.com/mambw/lachanso-desktop)) để mở rộng bảo vệ sang các ứng dụng chat desktop (Zalo PC, Discord, Messenger, Telegram, WhatsApp...) và Clipboard.
 
+## 2 Tùy chọn cài đặt
+1. **Bản cài đặt `.exe` (`lachanso-win-setup-v1.0.1.exe`) — Khuyên dùng:** Chạy trực tiếp để cài thành ứng dụng Windows chuẩn (xuất hiện trong **Start Menu** & **Desktop**, tự nối Native Messaging với Extension, hỗ trợ gỡ cài đặt trong **Windows Settings**).
+2. **Bản di động `.zip` (`lachanso-win-v1.0.1.zip`):** Giải nén ra thư mục và mở trực tiếp `lachanso-win.exe` (giữ nguyên thư mục `assets/` đi kèm).
+
 ## Kiến trúc
 - **`crates/lachanso-core`**: Lõi phát hiện ngoại tuyến 0–100 (Luật hành vi, kiểm tra URL/tên miền, giải mã nói lái & từ lóng tiếng Việt, cùng mô hình ngữ nghĩa BGE-M3 INT8 lượng tử hóa `2,32 MB`).
 - **`crates/lachanso-driver`**: Giám sát sự kiện Win32 (`SetWinEventHook` + Windows UI Automation), Clipboard và kênh Native Messaging nối với Extension trình duyệt.
 - **`crates/lachanso-app`**: Khay hệ thống Win32, giao diện pop-up WebView2 đồng bộ thương hiệu THPT Trần Kỳ Phong, và tem cảnh báo đa khe bám theo tin nhắn.
+- **`crates/lachanso-setup`**: Trình cài đặt/gỡ cài đặt thuần Rust tạo lối tắt Start Menu/Desktop, đăng ký Windows Uninstall & Native Messaging.
 
 ## Build & Kiểm tra
 ```powershell

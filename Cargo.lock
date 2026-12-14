@@ -1216,6 +1216,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lachanso-setup"
+version = "1.0.1"
+dependencies = [
+ "lachanso-driver",
+ "windows",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
