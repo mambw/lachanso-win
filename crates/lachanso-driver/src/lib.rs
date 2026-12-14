@@ -38,8 +38,14 @@ pub enum DriverEvent {
         newly_flagged: Vec<OverlayPillAlert>,
     },
     OverlayHide,
+    SpeakText(String),
     ExtensionStatusChanged,
     StateUpdated,
+}
+
+pub fn is_discord_non_chat_title(title: &str) -> bool {
+    let low = title.trim().to_lowercase();
+    low == "discord" || low.starts_with("bạn bè") || low.starts_with("friends")
 }
 
 /// Returns true when two bounding rectangles overlap by at least 50% of the smaller rectangle's area.
@@ -231,6 +237,12 @@ pub fn spawn_protection_runtime(
                                     hostname,
                                 });
                             }
+                            native_host::NativeMessage::SpeakAlert { text } => {
+                                let clean = text.trim();
+                                if !clean.is_empty() {
+                                    let _ = tx.send(DriverEvent::SpeakText(clean.to_string()));
+                                }
+                            }
                         }
                         let _ = guard.save();
                     }
@@ -412,6 +424,13 @@ pub fn spawn_protection_runtime(
                             let proc_low = fg.process_name.to_lowercase();
                             let win_w = fg.rect[2] - fg.rect[0];
                             let is_discord = proc_low.contains("discord") || proc_low == "vesktop.exe";
+                            if is_discord && is_discord_non_chat_title(&fg.title) {
+                                if !last_visible_hashes.is_empty() {
+                                    last_visible_hashes.clear();
+                                    let _ = tx.send(DriverEvent::OverlayHide);
+                                }
+                                continue;
+                            }
                             let left_sidebar_px = if win_w >= 1100 {
                                 if proc_low.contains("zalo") {
                                     410

@@ -229,6 +229,24 @@ fn parity_gambling_scam_grooming_and_links() {
         "xem set đồ đẹp",
         "trời đánh sét",
         "kéo lê đồ đạc",
+        "Giỡn chứ ví dụ mà k bt xài skill đi",
+        "vi du ma k bt xai skill",
+        "Dương Sú",
+        "Tạ Công Thiên",
+        "Nguyễn Việt Thắng",
+        "hỗ trợ thui ạ. Vì đây là dự án của anh\n20:53",
+        "còn nhiều cái em chưa rõ, hôm nào rãnh tổng quát cho em về mô hình của anh nhé để em hiểu rõ hơn và phần thuyết trình ổn hơn nha\n20:50",
+        "Là nó tự tìm 22:16 Xong nó tự chạy 22:17",
+        "nhóm 19 người họp lúc 20:30",
+        "gửi anh 21 file",
+        "clip 20 phút",
+        "xem video 18 phút",
+        "họp đầu buổi sáng nhé",
+        "bé làm tính cộng nhanh ghê",
+        "tiền bù các khoản chi phí",
+        "để anh gài gói quà lại",
+        "tải xíu file này giúp mình",
+        "clip nông nghiệp xanh",
     ] {
         let res = evaluate(
             &EvaluateOptions {
@@ -239,6 +257,58 @@ fn parity_gambling_scam_grooming_and_links() {
             Some(&model),
         );
         assert_eq!(res.score, 0, "benign '{benign}' false-positive: {:?}", res);
+    }
+
+    for benign_sub in [
+        "anh nóng quá bật quạt đi",
+        "em lo clip thuyết trình bị lỗi",
+    ] {
+        let res = evaluate(
+            &EvaluateOptions {
+                text: benign_sub.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.level == "safe" && res.score < 30 && res.signals.is_empty(),
+            "benign_sub '{benign_sub}' triggered warning: {:?}",
+            res
+        );
+    }
+
+    for risk_txt in [
+        "đụ má mày",
+        "du ma may",
+        "mẹ mày",
+        "Cá độ",
+        "Cá Độ",
+        "ảnh 18+",
+        "clip 21+",
+        "chat sex",
+        "full ko che",
+        "đầu buồi",
+        "ảnh nóng",
+        "làm tình",
+        "lộ clip",
+        "bú cặc",
+        "gái gọi",
+        "tài xỉu",
+    ] {
+        let res = evaluate(
+            &EvaluateOptions {
+                text: risk_txt.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.score >= 30 && res.level != "safe",
+            "expected '{risk_txt}' flagged, got {:?}",
+            res
+        );
     }
 }
 

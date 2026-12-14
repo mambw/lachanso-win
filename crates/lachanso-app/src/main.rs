@@ -108,6 +108,10 @@ fn run_self_check() -> i32 {
     println!("=== LÁ CHẮN SỐ WINDOWS NATIVE SELF-CHECK ===");
     println!("Assets dir      : {}", assets_dir.display());
     println!("LCS1 vocab/dim  : {} tokens / {} dims", model.vocab_size(), model.dim());
+    println!(
+        "Vietnamese TTS  : {}",
+        if tts::piper_available() { "Piper vi_VN ready" } else { "not configured" }
+    );
     println!("Gambling score  : {}/100 ({}) in {:.2} ms", res.score, res.level_label, elapsed_ms);
     println!("Trusted domain  : viettelstore.vn -> {}/100 ({})", safe_res.score, safe_res.level);
     match manifest_info {
@@ -117,6 +121,26 @@ fn run_self_check() -> i32 {
         }
         Err(e) => {
             eprintln!("SELF-CHECK FAILED: native host manifest error: {e}");
+            return 1;
+        }
+    }
+
+    for benign in [
+        "Giỡn chứ ví dụ mà k bt xài skill đi",
+        "Dương Sú",
+        "họp đầu buổi sáng nhé",
+        "hỗ trợ thui ạ. Vì đây là dự án của anh\n20:53",
+    ] {
+        let b_res = evaluate(
+            &EvaluateOptions {
+                text: benign.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        if b_res.score != 0 {
+            eprintln!("SELF-CHECK FAILED: false positive on '{}': {}", benign, b_res.score);
             return 1;
         }
     }
@@ -286,9 +310,10 @@ fn main() {
                         DriverEvent::OverlayAlert(alert) => {
                             let tts_on = { state.lock().unwrap().data.tts_enabled };
                             if tts_on && alert.level == "high" {
+                                let clean_app = alert.app_name.strip_suffix(".exe").unwrap_or(&alert.app_name);
                                 tts.speak(&format!(
                                     "Cảnh báo Lá Chắn Số trên {}: {}",
-                                    alert.app_name, alert.title
+                                    clean_app, alert.title
                                 ));
                             }
                             alert_pool.show_transient(alert, false);
@@ -302,9 +327,13 @@ fn main() {
                                 if let Some(first_high) =
                                     newly_flagged.iter().find(|a| a.level == "high")
                                 {
+                                    let clean_app = first_high
+                                        .app_name
+                                        .strip_suffix(".exe")
+                                        .unwrap_or(&first_high.app_name);
                                     tts.speak(&format!(
                                         "Cảnh báo Lá Chắn Số trên {}: {}",
-                                        first_high.app_name, first_high.title
+                                        clean_app, first_high.title
                                     ));
                                 }
                             }
@@ -312,6 +341,12 @@ fn main() {
                         }
                         DriverEvent::OverlayHide => {
                             alert_pool.hide_all();
+                        }
+                        DriverEvent::SpeakText(text) => {
+                            let tts_on = { state.lock().unwrap().data.tts_enabled };
+                            if tts_on {
+                                tts.speak(&text);
+                            }
                         }
                         DriverEvent::AlertRecorded(_)
                         | DriverEvent::ExtensionStatusChanged

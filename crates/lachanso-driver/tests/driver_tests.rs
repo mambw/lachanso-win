@@ -1,5 +1,5 @@
 use lachanso_driver::native_host::{is_valid_extension_id, should_run_native_host, NativeMessage};
-use lachanso_driver::{is_same_preview_card, rects_overlap_significantly};
+use lachanso_driver::{is_discord_non_chat_title, is_same_preview_card, rects_overlap_significantly};
 use lachanso_driver::uia_batch::is_benign_attachment_or_chrome;
 use lachanso_driver::win_hooks::{classify_process, AppKind};
 
@@ -94,4 +94,16 @@ fn driver_process_classification_and_native_host_args() {
         [1795, 425, 1905, 455],
         "Chơi cá độ đi"
     ));
+
+    // Skip Discord Friends / Online directory tabs, allow DM / channel titles
+    assert!(is_discord_non_chat_title("Bạn bè - Discord"));
+    assert!(is_discord_non_chat_title("Friends - Discord"));
+    assert!(is_discord_non_chat_title("Discord"));
+    assert!(!is_discord_non_chat_title("@Carl-bot - Discord"));
+    assert!(!is_discord_non_chat_title("#chung - Discord"));
+
+    let speak_msg: NativeMessage =
+        serde_json::from_str(r#"{"type":"SPEAK_ALERT","text":"Cảnh báo thử nghiệm"}"#)
+            .expect("parse speak alert");
+    assert!(matches!(speak_msg, NativeMessage::SpeakAlert { .. }));
 }

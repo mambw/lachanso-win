@@ -767,7 +767,7 @@ static CHAT_SHORTHAND_RULES: Lazy<Vec<ShorthandRule>> = Lazy::new(|| {
             severity: "high",
             tag: "viết tắt nội dung 18+",
             regex: Regex::new(&format!(
-                r#"{b}(?:(?:1[89]|2[01])\s*\+|sex|(?:chat|call|goi|link|clip|phim|web|anh|truyen|nhom|gui|xin|xem)\s+(?:(?:1[89]|2[01])\s*\+?|sex)|(?:full|clip|link|phim|anh)\s+(?:ko|k|khong)\s+che){e}"#
+                r#"{b}(?:(?:1[89]|2[01])\s*\+|sex|(?:full|clip|link|phim|anh)\s+(?:ko|k|khong)\s+che){e}"#
             )).unwrap(),
         },
     ]
@@ -1987,19 +1987,60 @@ pub fn analyze_link(text: &str, href: &str, context_text: &str) -> LinkAnalysis 
     }
 }
 
-fn accented_required(pat: &str) -> Option<&'static str> {
+fn accented_required(pat: &str) -> Option<&'static [&'static str]> {
     match pat {
-        "ca do" => Some("cá độ"),
-        "ca cuoc" => Some("cá cược"),
-        "danh bac" => Some("đánh bạc"),
-        "nha cai" => Some("nhà cái"),
-        "danh bai" => Some("đánh bài"),
-        "danh de" => Some("đánh đề"),
-        "lo de" => Some("lô đề"),
-        "da ga" => Some("đá gà"),
-        "ban ca" => Some("bắn cá"),
+        "ca do" => Some(&["cá độ"]),
+        "ca cuoc" => Some(&["cá cược"]),
+        "danh bac" => Some(&["đánh bạc"]),
+        "nha cai" => Some(&["nhà cái"]),
+        "danh bai" => Some(&["đánh bài"]),
+        "danh de" => Some(&["đánh đề"]),
+        "lo de" => Some(&["lô đề"]),
+        "da ga" => Some(&["đá gà"]),
+        "ban ca" => Some(&["bắn cá"]),
+        "du ma" => Some(&["đụ má", "đù má"]),
+        "dit me" => Some(&["địt mẹ", "đít mẹ"]),
+        "vai lon" => Some(&["vãi lồn"]),
+        "ngu lon" => Some(&["ngu lồn"]),
+        "dau buoi" => Some(&["đầu buồi"]),
+        "anh nong" => Some(&["ảnh nóng"]),
+        "clip nong" => Some(&["clip nóng"]),
+        "lam tinh" => Some(&["làm tình"]),
+        "bu lon" => Some(&["bú lồn"]),
+        "bu cac" => Some(&["bú cặc"]),
+        "lo clip" => Some(&["lộ clip"]),
+        "gai goi" => Some(&["gái gọi"]),
+        "soc lo" => Some(&["sóc lọ"]),
+        "chich nhau" => Some(&["chịch nhau"]),
+        "tai xiu" => Some(&["tài xỉu"]),
+        "no hu" => Some(&["nổ hũ"]),
+        "xoc dia" => Some(&["xóc đĩa"]),
+        "keo ngu" => Some(&["kẹo ngủ"]),
+        "keo thom" => Some(&["kèo thơm"]),
+        "soi keo" => Some(&["soi kèo"]),
+        "vao keo" => Some(&["vào kèo"]),
         _ => None,
     }
+}
+
+static DU_MA_FALSE_PREFIX_RE: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"(?:^|\s)(?:vi|thi)\s+du ma(?:\s|$|[?!.,:;])").unwrap());
+
+fn is_likely_proper_name(raw: &str) -> bool {
+    let words: Vec<&str> = raw.split_whitespace().collect();
+    if !(2..=4).contains(&words.len()) {
+        return false;
+    }
+    words.iter().all(|w| {
+        let mut chars = w.chars();
+        let Some(first) = chars.next() else {
+            return false;
+        };
+        if !first.is_uppercase() {
+            return false;
+        }
+        chars.clone().count() >= 1 && chars.all(|c| c.is_lowercase())
+    })
 }
 
 struct TextAnalysis {
@@ -2014,6 +2055,38 @@ fn contains_word_phrase(haystack: &str, pat: &str) -> bool {
     Regex::new(&regex_str)
         .map(|r| r.is_match(haystack))
         .unwrap_or(false)
+}
+
+fn match_unaccented_guarded(haystack: &str, pat: &str) -> bool {
+    if !contains_word_phrase(haystack, pat) {
+        return false;
+    }
+    if pat == "du ma" {
+        let cleaned = DU_MA_FALSE_PREFIX_RE.replace_all(haystack, " ");
+        return contains_word_phrase(&cleaned, pat);
+    }
+    true
+}
+
+fn matches_behavior_pattern(
+    pat: &str,
+    folded: &str,
+    deobf_folded: &str,
+    lower_raw: &str,
+    deobf_raw: &str,
+    has_diacritics: bool,
+) -> bool {
+    if let Some(variants) = accented_required(pat) {
+        if has_diacritics {
+            variants
+                .iter()
+                .any(|v| lower_raw.contains(v) || deobf_raw.contains(v))
+        } else {
+            match_unaccented_guarded(folded, pat) || match_unaccented_guarded(deobf_folded, pat)
+        }
+    } else {
+        folded.contains(pat) || deobf_folded.contains(pat)
+    }
 }
 
 fn compute_sem_pts(
@@ -2107,17 +2180,14 @@ fn analyze_text(
         }
         let mut hits = Vec::new();
         for &pat in group.patterns {
-            let matched = if let Some(accented) = accented_required(pat) {
-                if has_diacritics {
-                    lower_raw.contains(accented) || deobf_raw.contains(accented)
-                } else {
-                    contains_word_phrase(&folded, pat)
-                        || contains_word_phrase(&deobf_folded, pat)
-                }
-            } else {
-                folded.contains(pat) || deobf_folded.contains(pat)
-            };
-            if matched {
+            if matches_behavior_pattern(
+                pat,
+                &folded,
+                &deobf_folded,
+                &lower_raw,
+                &deobf_raw,
+                has_diacritics,
+            ) {
                 hits.push(pat);
             }
         }
@@ -2282,9 +2352,24 @@ fn analyze_text(
         .find(trimmed_sem)
         .map(|m| m.as_str().len() == trimmed_sem.len())
         .unwrap_or(false);
+    let skip_proper_name_sem = semantic_only
+        && matched_groups.is_empty()
+        && is_likely_proper_name(trimmed_sem)
+        && !BEHAVIOR_GROUPS.iter().any(|g| {
+            g.patterns.iter().any(|&pat| {
+                matches_behavior_pattern(
+                    pat,
+                    &folded,
+                    &deobf_folded,
+                    &lower_raw,
+                    &deobf_raw,
+                    has_diacritics,
+                )
+            })
+        });
     let min_sem_chars = if semantic_only { 5 } else { 12 };
 
-    if !disable_semantic && !is_benign_security_warning && !is_bare_url_text {
+    if !disable_semantic && !is_benign_security_warning && !is_bare_url_text && !skip_proper_name_sem {
         if let Some(sem) = semantic_model {
             if folded.len() >= min_sem_chars {
                 let mut pred = sem.predict(&sem_input);

@@ -69,6 +69,10 @@ pub enum NativeMessage {
         #[serde(rename = "levelLabel", default)]
         level_label: String,
     },
+    SpeakAlert {
+        #[serde(default)]
+        text: String,
+    },
 }
 
 fn to_wide_null(s: &str) -> Vec<u16> {

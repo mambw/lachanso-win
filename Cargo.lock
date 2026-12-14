@@ -1176,7 +1176,7 @@ dependencies = [
 
 [[package]]
 name = "lachanso-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "lachanso-core",
@@ -1190,7 +1190,7 @@ dependencies = [
 
 [[package]]
 name = "lachanso-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "once_cell",
  "regex",
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "lachanso-driver"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "lachanso-core",
