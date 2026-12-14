@@ -58,8 +58,23 @@ try {
     Copy-Item -Force $setupTargetExe $distSetupExe
     Copy-Item -Force $setupTargetExe $outSetupExe
 
+    $setupSha256 = (Get-FileHash $outSetupExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $releaseDir = 'E:\Temp\lachanso-win-release'
+    New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
+    $versionJsonPath = Join-Path $releaseDir 'version.json'
+    $manifestObj = [ordered]@{
+        version  = $version
+        setupUrl = "https://github.com/mambw/lachanso-win/releases/download/v$version/lachanso-win-setup-v$version.exe"
+        sha256   = $setupSha256
+        notes    = "Cập nhật Lá Chắn Số Windows v${version}: tự động kiểm tra cập nhật GitHub, tùy chọn khởi động cùng Windows & gia cố nhận diện lừa đảo 2025-2026."
+    }
+    $jsonText = $manifestObj | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText($versionJsonPath, $jsonText, [System.Text.UTF8Encoding]::new($false))
+
     Write-Host ("ZIP_OUT=" + $outZip + " Size=" + (Get-Item $outZip).Length)
     Write-Host ("EXE_OUT=" + $outSetupExe + " Size=" + (Get-Item $outSetupExe).Length)
+    Write-Host ("SETUP_SHA256=" + $setupSha256)
+    Write-Host ("VERSION_JSON=" + $versionJsonPath)
 } finally {
     Remove-Item Env:LACHANSO_PAYLOAD_EXE -ErrorAction SilentlyContinue
     Pop-Location

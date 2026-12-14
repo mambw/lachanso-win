@@ -2,6 +2,7 @@ use crate::tray::TrayStatus;
 use lachanso_core::{evaluate, EvaluateOptions, SemanticModel, StateStore};
 use lachanso_driver::native_host::{is_valid_extension_id, register_native_messaging_host};
 use lachanso_driver::now_epoch_ms;
+use lachanso_driver::updater::{is_autostart_enabled, set_autostart_enabled};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::process::Command;
@@ -23,6 +24,14 @@ use wry::{WebContext, WebView, WebViewBuilder};
 pub const FLYOUT_W: f64 = 400.0;
 pub const FLYOUT_H: f64 = 515.0;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IpcOutcome {
+    Continue,
+    CheckUpdate,
+    ApplyUpdate,
+    Quit,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 enum IpcCommand {
@@ -34,6 +43,9 @@ enum IpcCommand {
     CheckText { text: String },
     SpeakText { text: String },
     SetFlag { key: String, value: bool },
+    SetAutostart { enabled: bool },
+    CheckUpdate,
+    ApplyUpdate,
     AddWhitelist { host: String },
     RemoveWhitelist { host: String },
     QuitApp,
@@ -186,22 +198,29 @@ impl FlyoutWindow {
                 "whitelist": g.data.whitelist,
                 "recent_alerts": g.data.recent_alerts,
                 "status_note": self.status_note,
+                "autostart_enabled": is_autostart_enabled(),
+                "app_version": env!("CARGO_PKG_VERSION"),
             })
         };
         let js = format!("if (window.__LCS_UPDATE__) window.__LCS_UPDATE__({payload});");
         let _ = self.webview.evaluate_script(&js);
     }
 
-    /// Handles IPC JSON commands from the WebView UI; returns `true` when app should quit.
+    pub fn push_update_status(&self, payload: &serde_json::Value) {
+        let js = format!("if (window.__LCS_UPDATE_STATUS__) window.__LCS_UPDATE_STATUS__({payload});");
+        let _ = self.webview.evaluate_script(&js);
+    }
+
+    /// Handles IPC JSON commands from the WebView UI; returns `IpcOutcome`.
     pub fn handle_ipc(
         &mut self,
         raw: &str,
         state: &Arc<Mutex<StateStore>>,
         model: &Arc<SemanticModel>,
         speak_fn: impl Fn(&str),
-    ) -> bool {
+    ) -> IpcOutcome {
         let Ok(cmd) = serde_json::from_str::<IpcCommand>(raw) else {
-            return false;
+            return IpcOutcome::Continue;
         };
         match cmd {
             IpcCommand::Ready => {
@@ -279,6 +298,17 @@ impl FlyoutWindow {
                 }
                 self.push_state(state);
             }
+            IpcCommand::SetAutostart { enabled } => {
+                if let Ok(exe) = std::env::current_exe() {
+                    match set_autostart_enabled(enabled, &exe) {
+                        Ok(()) => self.status_note.clear(),
+                        Err(e) => self.status_note = e,
+                    }
+                }
+                self.push_state(state);
+            }
+            IpcCommand::CheckUpdate => return IpcOutcome::CheckUpdate,
+            IpcCommand::ApplyUpdate => return IpcOutcome::ApplyUpdate,
             IpcCommand::AddWhitelist { host } => {
                 {
                     let mut g = state.lock().unwrap();
@@ -295,9 +325,9 @@ impl FlyoutWindow {
                 }
                 self.push_state(state);
             }
-            IpcCommand::QuitApp => return true,
+            IpcCommand::QuitApp => return IpcOutcome::Quit,
         }
-        false
+        IpcOutcome::Continue
     }
 }
 

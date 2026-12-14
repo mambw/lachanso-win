@@ -828,11 +828,23 @@ static COMMERCIAL_GAMBLING_PROMO_RE: Lazy<Regex> = Lazy::new(|| {
 });
 
 static BENIGN_SECURITY_WARNING_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(khong chia se ma otp|tuyet doi khong cung cap|khuyen cao khach hang|khong gui otp cho bat ky ai|canh bao thu doan|tuyet doi khong chuyen tien|khuyen cao nguoi dan|phong tranh bay|nhan biet lua dao|khong lam theo yeu cau chuyen tien)").unwrap()
+    Regex::new(r"(khong chia se ma otp|tuyet doi khong cung cap|khuyen cao khach hang|khong gui otp cho bat ky ai|canh bao thu doan|canh giac (?:chieu tro|thu doan|bay|lua dao)|tuyet doi khong chuyen tien|khuyen cao nguoi dan|phong tranh bay|nhan biet lua dao|khong lam theo yeu cau chuyen tien)").unwrap()
 });
 
 static GROOMING_SECRECY_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?:(?:chup|quay|gui|cho xem).{0,28}(?:anh|hinh|clip|video|cho anh|gui anh|cho em|gui em|cho chu|gui chu|cho bac|gui bac|cho thay|gui thay|cho co|gui co|rieng tu|nhay cam|khong mac)|(?:chup gui|quay gui|gui cho chu|gui chu|gui cho bac|gui bac)).{0,35}(?:dung|khong|ko|k)\s+(?:noi|ke|bao|cho)\s+(?:voi\s+)?(?:ai|bo me|ba me|gia dinh|nha|nguoi lon|thay co)|(?:dung|khong|ko|k)\s+(?:noi|ke|bao|cho)\s+(?:voi\s+)?(?:ai|bo me|ba me|gia dinh|nha|nguoi lon|thay co).{0,35}(?:chup|quay|gui|anh rieng tu|clip|chuyen tien|ma otp|ra ngoai mot minh)").unwrap()
+});
+
+static FAKE_SHIPPER_TRANSFER_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:shipper|giao hang|buu pham|don hang).{0,35}(?:chuyen khoan truoc|ck truoc|vao stk|chuyen phi|gui ma otp)").unwrap()
+});
+
+static FAKE_VNEID_APK_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:vneid|dinh danh muc 2|can cuoc|dich vu cong|thue dien tu|dien luc).{0,45}(?:link tai|tai apk|file apk|ngoai ch play|cap nhat qua link|cai app|app la)").unwrap()
+});
+
+static FAKE_POLICE_SCAM_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:(?:lien quan.{0,22}(?:rua tien|ma tuy|duong day|chuyen an)|lenh bat|vien kiem sat).{0,45}(?:chung minh tai chinh|chung minh vo toi|chuyen tien|phong rieng|mo zoom|khong duoc tat cam)|(?:vao phong rieng|mo zoom|khong duoc tat cam).{0,55}(?:bo cong an|cong an|vien kiem sat|dieu tra|chuyen an))").unwrap()
 });
 
 static VN_DIACRITIC_RE: Lazy<Regex> = Lazy::new(|| {
@@ -2277,6 +2289,42 @@ fn analyze_text(
             severity: "high".to_string(),
             title: "Dấu hiệu dụ dỗ gửi ảnh riêng tư / yêu cầu giữ bí mật (nguy cơ xâm hại hoặc bắt cóc online)".to_string(),
         });
+    }
+
+    for (id, weight, title, re) in [
+        (
+            "fake_shipper_transfer",
+            52u32,
+            "Dấu hiệu giả mạo shipper / giao hàng yêu cầu chuyển khoản trước hoặc gửi OTP",
+            &*FAKE_SHIPPER_TRANSFER_RE,
+        ),
+        (
+            "fake_vneid_apk",
+            58u32,
+            "Dấu hiệu giả mạo VNeID / cơ quan nhà nước dụ cài tệp APK hoặc app lạ",
+            &*FAKE_VNEID_APK_RE,
+        ),
+        (
+            "fake_police_scam",
+            62u32,
+            "Dấu hiệu mạo danh công an / viện kiểm sát đe dọa rửa tiền hoặc ép chứng minh tài chính",
+            &*FAKE_POLICE_SCAM_RE,
+        ),
+    ] {
+        if re.is_match(&deobf_folded) {
+            if !matched_groups.iter().any(|g| g == "impersonation") {
+                matched_groups.push("impersonation".to_string());
+            }
+            if !matched_groups.iter().any(|g| g == "credential_or_money") {
+                matched_groups.push("credential_or_money".to_string());
+            }
+            score += weight;
+            signals.push(Signal {
+                id: id.to_string(),
+                severity: "high".to_string(),
+                title: title.to_string(),
+            });
+        }
     }
 
     for hit in detect_vietnamese_spoonerism(raw_text) {

@@ -5,11 +5,12 @@ mod pill_overlay;
 mod tray;
 mod tts;
 
-use flyout::{compute_tray_status, FlyoutWindow};
+use flyout::{compute_tray_status, FlyoutWindow, IpcOutcome};
 use lachanso_core::{evaluate, EvaluateOptions, SemanticModel, StateStore};
 use lachanso_driver::native_host::{
     register_native_messaging_host, run_native_host_stdio, should_run_native_host,
 };
+use lachanso_driver::updater::{check_for_update, download_and_launch_update, UpdateManifest};
 use lachanso_driver::{spawn_protection_runtime, DriverEvent, OverlayPillAlert};
 use pill_overlay::AlertOverlayPool;
 use std::path::PathBuf;
@@ -32,6 +33,8 @@ enum UserEvent {
     Ipc(String),
     AlertIpc(usize, String),
     AlertTick,
+    UpdateState(serde_json::Value),
+    UpdateExit,
 }
 
 fn resolve_assets_dir() -> PathBuf {
@@ -200,6 +203,7 @@ fn main() {
         .expect("Failed to create WebView2 alert overlay pool");
 
     let tts = TtsSpeaker::spawn();
+    let pending_update: Arc<Mutex<Option<UpdateManifest>>> = Arc::new(Mutex::new(None));
 
     let (driver_tx, driver_rx) = mpsc::channel::<DriverEvent>();
     let proxy_drv = proxy.clone();
@@ -361,15 +365,91 @@ fn main() {
                 }
                 UserEvent::Ipc(body) => {
                     let tts_ref = tts.clone();
-                    let should_quit = flyout.handle_ipc(&body, &state, &model, move |msg| {
+                    let outcome = flyout.handle_ipc(&body, &state, &model, move |msg| {
                         tts_ref.speak(msg);
                     });
                     if let Some(ref mut t) = tray {
                         t.set_status(compute_tray_status(&state));
                     }
-                    if should_quit {
-                        *control_flow = ControlFlow::Exit;
+                    match outcome {
+                        IpcOutcome::Continue => {}
+                        IpcOutcome::Quit => *control_flow = ControlFlow::Exit,
+                        IpcOutcome::CheckUpdate => {
+                            let proxy_u = proxy.clone();
+                            let pending_u = Arc::clone(&pending_update);
+                            thread::Builder::new()
+                                .name("lachanso-upd-check".to_string())
+                                .spawn(move || {
+                                    let payload = match check_for_update(env!("CARGO_PKG_VERSION")) {
+                                        Ok(Some(m)) => {
+                                            let p = serde_json::json!({
+                                                "status": "available",
+                                                "version": m.version,
+                                                "notes": m.notes,
+                                            });
+                                            *pending_u.lock().unwrap() = Some(m);
+                                            p
+                                        }
+                                        Ok(None) => {
+                                            *pending_u.lock().unwrap() = None;
+                                            serde_json::json!({
+                                                "status": "up_to_date",
+                                                "message": format!("Bạn đang dùng phiên bản mới nhất (v{}).", env!("CARGO_PKG_VERSION")),
+                                            })
+                                        }
+                                        Err(e) => serde_json::json!({
+                                            "status": "error",
+                                            "message": e,
+                                        }),
+                                    };
+                                    let _ = proxy_u.send_event(UserEvent::UpdateState(payload));
+                                })
+                                .ok();
+                        }
+                        IpcOutcome::ApplyUpdate => {
+                            let maybe_manifest = pending_update.lock().unwrap().clone();
+                            let Some(manifest) = maybe_manifest else {
+                                flyout.push_update_status(&serde_json::json!({
+                                    "status": "error",
+                                    "message": "Chưa có bản cập nhật mới — hãy bấm Kiểm tra cập nhật trước.",
+                                }));
+                                return;
+                            };
+                            let install_dir = std::env::current_exe()
+                                .ok()
+                                .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                                .unwrap_or_else(|| PathBuf::from("."));
+                            flyout.push_update_status(&serde_json::json!({
+                                "status": "downloading",
+                                "message": format!("Đang tải v{} và kiểm tra SHA-256...", manifest.version),
+                            }));
+                            let proxy_u = proxy.clone();
+                            thread::Builder::new()
+                                .name("lachanso-upd-apply".to_string())
+                                .spawn(move || {
+                                    match download_and_launch_update(&manifest, &install_dir) {
+                                        Ok(_) => {
+                                            let _ = proxy_u.send_event(UserEvent::UpdateExit);
+                                        }
+                                        Err(e) => {
+                                            let _ = proxy_u.send_event(UserEvent::UpdateState(
+                                                serde_json::json!({
+                                                    "status": "error",
+                                                    "message": e,
+                                                }),
+                                            ));
+                                        }
+                                    }
+                                })
+                                .ok();
+                        }
                     }
+                }
+                UserEvent::UpdateState(payload) => {
+                    flyout.push_update_status(&payload);
+                }
+                UserEvent::UpdateExit => {
+                    *control_flow = ControlFlow::Exit;
                 }
                 UserEvent::AlertIpc(slot_idx, body) => {
                     let tts_ref = tts.clone();

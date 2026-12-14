@@ -264,6 +264,24 @@
             <input id="cfg-tts" type="checkbox" />
             <span>Đọc cảnh báo nguy hiểm cao bằng giọng nói (TTS)</span>
           </label>
+          <label class="check-row">
+            <input id="cfg-autostart" type="checkbox" />
+            <span>Khởi động cùng Windows</span>
+          </label>
+        </div>
+
+        <div class="card">
+          <span class="overline">Cập nhật phiên bản</span>
+          <div class="status-box__top">
+            <h2 class="card__title" style="margin:0;">Phiên bản hiện tại: <span id="app-version">v1.0.2</span></h2>
+          </div>
+          <div id="upd-status" class="muted" style="font-size:12px;margin-top:6px;">
+            Kiểm tra bản vá lỗi &amp; dữ liệu nhận diện mới từ GitHub.
+          </div>
+          <div class="btn-row" style="margin-top:8px;">
+            <button id="btn-check-update" class="btn btn--full" type="button">Kiểm tra cập nhật</button>
+            <button id="btn-apply-update" class="btn btn--primary btn--full" type="button" hidden>Tải &amp; Cập nhật ngay</button>
+          </div>
         </div>
 
         <div class="card">
@@ -356,6 +374,23 @@
         document.getElementById('cfg-tts').addEventListener('change', function (e) {
           sendIpc({ cmd: 'set_flag', key: 'tts_enabled', value: e.target.checked });
         });
+        document.getElementById('cfg-autostart').addEventListener('change', function (e) {
+          sendIpc({ cmd: 'set_autostart', enabled: e.target.checked });
+        });
+        document.getElementById('btn-check-update').addEventListener('click', function () {
+          var statusEl = document.getElementById('upd-status');
+          statusEl.textContent = 'Đang kiểm tra bản mới trên GitHub...';
+          document.getElementById('btn-check-update').disabled = true;
+          document.getElementById('btn-apply-update').hidden = true;
+          sendIpc({ cmd: 'check_update' });
+        });
+        document.getElementById('btn-apply-update').addEventListener('click', function () {
+          var statusEl = document.getElementById('upd-status');
+          statusEl.textContent = 'Đang tải bản cài đặt và kiểm tra SHA-256...';
+          document.getElementById('btn-check-update').disabled = true;
+          document.getElementById('btn-apply-update').disabled = true;
+          sendIpc({ cmd: 'apply_update' });
+        });
         document.getElementById('btn-wl-add').addEventListener('click', function () {
           var host = document.getElementById('wl-add-input').value.trim();
           if (host) {
@@ -368,6 +403,31 @@
         });
 
         window.__LCS_SWITCH_TAB__ = switchTab;
+
+        window.__LCS_UPDATE_STATUS__ = function (u) {
+          var statusEl = document.getElementById('upd-status');
+          var checkBtn = document.getElementById('btn-check-update');
+          var applyBtn = document.getElementById('btn-apply-update');
+          checkBtn.disabled = false;
+          applyBtn.disabled = false;
+          if (!u) return;
+          if (u.status === 'available') {
+            statusEl.innerHTML = 'Có bản mới <b>v' + escHtml(u.version || '') + '</b>' +
+              (u.notes ? ': ' + escHtml(u.notes) : '.');
+            applyBtn.hidden = false;
+          } else if (u.status === 'up_to_date') {
+            statusEl.textContent = u.message || 'Bạn đang dùng phiên bản mới nhất.';
+            applyBtn.hidden = true;
+          } else if (u.status === 'downloading') {
+            checkBtn.disabled = true;
+            applyBtn.disabled = true;
+            statusEl.textContent = u.message || 'Đang tải bản cập nhật và kiểm tra SHA-256...';
+          } else if (u.status === 'error') {
+            statusEl.textContent = u.message || 'Không kiểm tra được cập nhật.';
+          } else {
+            statusEl.textContent = u.message || '';
+          }
+        };
 
         window.__LCS_CHECK_RESULT__ = function (res) {
           var box = document.getElementById('check-result');
@@ -432,6 +492,10 @@
           document.getElementById('cfg-clip').checked = !!st.clipboard_guard_enabled;
           document.getElementById('cfg-fb').checked = !!st.browser_fallback_enabled;
           document.getElementById('cfg-tts').checked = !!st.tts_enabled;
+          document.getElementById('cfg-autostart').checked = !!st.autostart_enabled;
+          if (st.app_version) {
+            document.getElementById('app-version').textContent = 'v' + st.app_version;
+          }
 
           var alerts = Array.isArray(st.recent_alerts) ? st.recent_alerts : [];
           document.getElementById('logs-count').textContent = String(alerts.length);

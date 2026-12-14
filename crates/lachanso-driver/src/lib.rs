@@ -1,6 +1,7 @@
 pub mod clipboard;
 pub mod native_host;
 pub mod uia_batch;
+pub mod updater;
 pub mod win_hooks;
 
 use chrono::Local;

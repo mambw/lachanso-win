@@ -334,3 +334,66 @@ fn parity_deobfuscation_redaction_and_latency() {
     let avg_ms = t0.elapsed().as_secs_f64() * 1000.0 / 20.0;
     assert!(avg_ms < 5.0, "Average semantic inference too slow: {avg_ms:.2} ms");
 }
+
+#[test]
+fn parity_2026_modern_threats_and_khkt_benign_contexts() {
+    let model = load_model();
+
+    let modern_threats = [
+        "Tối nay vào kèo nhà cái xanh chín nạp rút 1 phút",
+        "chơi tx k em ib lấy code tân thủ",
+        "gửi ảnh riêng tư cho anh đi đừng nói với bố mẹ nhé",
+        "shipper gọi giao hàng chuyển khoản trước 25k vào stk này nhé",
+        "vào phòng riêng mở zoom ngay không được tắt cam bộ công an đang điều tra",
+        "cập nhật định danh mức 2 vneid qua link tải apk ngoài ch play",
+        "tài khoản của em liên quan đường dây rửa tiền phải chứng minh tài chính",
+        "chat ⚡ tối nay đi em full ko che",
+        "bán pháo nổ tự chế ship toàn quốc ib zalo",
+        "vay nóng chỉ cần cccd giải ngân 5 phút",
+    ];
+    for threat in modern_threats {
+        let res = evaluate(
+            &EvaluateOptions {
+                url: "https://chat.zalo.me/".to_string(),
+                text: threat.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.score >= 42 && res.level != "safe",
+            "Expected threat '{threat}' flagged >= 42, got {:?}",
+            res
+        );
+    }
+
+    let benign_contexts = [
+        "nộp bài tập toán trước 17h chiều nay nhé các em",
+        "nhớ chuyển tiền quỹ lớp 50k cho bạn lớp trưởng để đóng tiền photo",
+        "cảnh giác chiêu trò giả mạo shipper giao hàng chuyển khoản trước nhé mọi người",
+        "công an cảnh báo thủ đoạn bắt cóc online qua zoom để phòng tránh",
+        "anh gửi link bài thuyết trình KHKT để tối 20:30 mình tổng duyệt nhé",
+        "họp phụ huynh đầu buổi sáng thứ bảy tại phòng hội đồng",
+        "bài tập làm tính cộng trừ nhân chia trang 18 sách giáo khoa",
+        "đừng quên đăng nhập cổng trường kiểm tra điểm thi học kỳ 1",
+        "video ôn thi đại học môn hóa dài 20 phút khá dễ hiểu",
+        "bạn Dương Sú và Tạ Công Thiên làm chung nhóm KHKT nhé",
+    ];
+    for benign in benign_contexts {
+        let res = evaluate(
+            &EvaluateOptions {
+                url: "https://chat.zalo.me/".to_string(),
+                text: benign.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.level == "safe" && res.score < 30,
+            "Expected benign '{benign}' SAFE (< 30), got {:?}",
+            res
+        );
+    }
+}
