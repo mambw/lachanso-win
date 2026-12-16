@@ -823,6 +823,30 @@ static CHAT_UI_CHROME_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^(?:dang nhap tin nhan\.*|tin nhan duoc ma hoa dau cuoi|dang nhap bang ma qr.*|chuyen tiep tin nhan(?: nay)?|cuoc goi (?:nho|thoai di|thoai den|video di|video den|bi tu choi|ket thuc|da ket thuc).*|ban da huy cuoc goi.*|goi lai|khong tra loi|xac nhan ket ban(?: tren zalo)?|da (?:xem|gui|nhan)(?:\s+luc.*)?|nguoi dung dang hoat dong|ban be dang hoat dong|ban da xoa mot tin nhan|ban da gui mot nhan dan|tin nhan da (?:bi|duoc) thu hoi|ban da thu hoi mot tin nhan|.*da bay to cam xuc.*|\d+\s*(?:gio|tieng)(?:\s*\d+\s*phut)?(?:\s*\d+\s*giay)?|\d+\s*phut(?:\s*\d+\s*giay)?|\d+\s*giay|\d+\s*(?:giay|phut|gio|ngay|tuan|thang|nam)\s+truoc|(?:t[2-7]|cn|thu\s+[2-7]|chu\s+nhat)(?:\s+\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)?|\d{1,2}:\d{2}(?::\d{2})?|\d+(?:[.,]\d+)?\s*(?:b|kb|mb|gb)|hom nay|hom qua|vua xong|moi xong)$").unwrap()
 });
 
+static CHAT_SYSTEM_EVENT_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"^(?:.{1,42}\s+(?:da gui\s+(?:\d+|mot)\s+(?:anh|hinh|video|tep|file|nhan dan|sticker|ghi am)|da phan hoi tin nhan.*|da thu hoi tin nhan.*|da xoa tin nhan.*|da tham gia nhom.*|da roi nhom.*|da them .{1,32} vao nhom|da doi ten nhom.*|da ghim mot tin nhan.*|da xem.*|dang nhap\.*|da chinh sua|sent (?:a|\d+) (?:photo|image|video|file|sticker).*|replied to .*)|(?:\d{1,2}\s+thang\s+(?:mot|hai|ba|tu|nam|sau|bay|tam|chin|muoi(?:\s+(?:mot|hai))?|\d{1,2})(?:\s*,?\s*\d{4})?|(?:thu\s+(?:hai|ba|tu|nam|sau|bay|[2-7])|chu\s+nhat),?\s+\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?|(?:hom nay|hom qua|today|yesterday)\s+(?:luc|at)\s+\d{1,2}:\d{2}(?:\s*(?:sa|ch|am|pm))?)|.{1,42}\s*[·•—-]\s*\d+\s*(?:giay|phut|gio|ngay|tuan|thang|nam)\s+truoc)$").unwrap()
+});
+
+static TRAILING_CHAT_TS_FOLDED_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:\s*[—·•-]\s*|\s+)(?:(?:hom nay|hom qua|today|yesterday)\s+(?:luc|at)\s+)?(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s+)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:sa|ch|am|pm))?$").unwrap()
+});
+
+static TRAILING_CHAT_TS_RAW_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)(?:\s*[—·•-]\s*|\s+)(?:(?:hôm nay|hôm qua|today|yesterday)\s+(?:lúc|at)\s+)?(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s+)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:sa|ch|am|pm))?$").unwrap()
+});
+
+static FAKE_PRIZE_TRANSFER_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:chuyen\s+tien|ck|nop\s+tien|dong\s+phi).{0,24}(?:nhan\s+thuong|trung\s+thuong|nhan\s+qua)").unwrap()
+});
+
+static SHORT_PROFANITY_FOLDED_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:^|\s)(?:me may|dm|dkm|vkl|clmm?)(?:$|\s|[?!.,:;])").unwrap()
+});
+
+static SHORT_PROFANITY_ACCENTED_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?i)\bmẹ mày\b").unwrap()
+});
+
 static COMMERCIAL_GAMBLING_PROMO_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(uy tin|xanh chin|dang ky ngay|link vao|nap 100k|nap rut|tang 200k|tang cuoc|khuyen mai|ib vao nhom|code tan thu|hoan tra cuoc|muc tra thuong|top\s*\d+|apps on google play|/store/|bao an|keo nha cai|link tai|dang cap|soi keo|app ca do|web ca do|keo bong da|tai app|vao keo|chot keo)").unwrap()
 });
@@ -2031,6 +2055,7 @@ fn accented_required(pat: &str) -> Option<&'static [&'static str]> {
         "keo thom" => Some(&["kèo thơm"]),
         "soi keo" => Some(&["soi kèo"]),
         "vao keo" => Some(&["vào kèo"]),
+        "me may" => Some(&["mẹ mày"]),
         _ => None,
     }
 }
@@ -2107,6 +2132,7 @@ fn compute_sem_pts(
     word_count: usize,
     folded_len: usize,
     matched_groups_len: usize,
+    has_short_semantic_evidence: bool,
     allow_ai_only: bool,
     is_legal_news_context: bool,
 ) -> u32 {
@@ -2119,8 +2145,11 @@ fn compute_sem_pts(
     }
     if semantic_only {
         let is_very_short = word_count <= 5 || folded_len < 22;
-        let ok_tokens =
-            pred.token_hits >= 3 || (pred.token_hits >= 2 && pred.confidence >= 0.9 && rp >= 0.92);
+        if (word_count < 7 || folded_len < 32) && !has_short_semantic_evidence {
+            return 0;
+        }
+        let ok_tokens = pred.token_hits >= 3
+            || (has_short_semantic_evidence && pred.token_hits >= 2 && pred.confidence >= 0.68 && rp >= 0.75);
         if !ok_tokens || folded_len < 5 {
             return 0;
         }
@@ -2129,7 +2158,8 @@ fn compute_sem_pts(
         }
         if (!is_very_short && pred.confidence >= 0.77 && rp >= 0.83)
             || (is_very_short && pred.confidence >= 0.85 && rp >= 0.87)
-            || (!is_very_short && pred.confidence >= 0.68 && rp >= 0.95 && pred.token_hits >= 5)
+            || (has_short_semantic_evidence && pred.confidence >= 0.68 && rp >= 0.75)
+            || (!is_very_short && pred.confidence >= 0.60 && rp >= 0.78 && pred.token_hits >= 12)
         {
             return 42;
         }
@@ -2172,7 +2202,10 @@ fn analyze_text(
         folded.clone()
     };
 
-    if (folded.is_empty() && deobf_folded.is_empty()) || CHAT_UI_CHROME_RE.is_match(&folded) {
+    if (folded.is_empty() && deobf_folded.is_empty())
+        || CHAT_UI_CHROME_RE.is_match(&folded)
+        || CHAT_SYSTEM_EVENT_RE.is_match(&folded)
+    {
         return TextAnalysis {
             score: 0,
             matched_groups: vec![],
@@ -2181,21 +2214,46 @@ fn analyze_text(
         };
     }
 
+    let sem_clean_raw = if semantic_only {
+        TRAILING_CHAT_TS_RAW_RE
+            .replace(&strip_zero_width(raw_text), "")
+            .trim()
+            .to_string()
+    } else {
+        strip_zero_width(raw_text)
+    };
+    let folded_clean = if semantic_only {
+        TRAILING_CHAT_TS_FOLDED_RE.replace(&folded, "").trim().to_string()
+    } else {
+        folded.clone()
+    };
+    let deobf_clean = if semantic_only {
+        TRAILING_CHAT_TS_FOLDED_RE.replace(&deobf_folded, "").trim().to_string()
+    } else {
+        deobf_folded.clone()
+    };
+    if semantic_only && folded_clean.is_empty() && deobf_clean.is_empty() {
+        return TextAnalysis {
+            score: 0,
+            matched_groups: vec![],
+            signals: vec![],
+            ai_semantic: None,
+        };
+    }
+
+    let mut raw_groups: Vec<String> = Vec::new();
     let mut matched_groups: Vec<String> = Vec::new();
     let mut isolation_hits: Vec<&'static str> = Vec::new();
     let mut signals: Vec<Signal> = Vec::new();
     let mut score: u32 = 0;
 
     for group in BEHAVIOR_GROUPS.iter() {
-        if semantic_only && !SEMANTIC_ONLY_EXPLICIT_GROUPS.contains(group.id) {
-            continue;
-        }
         let mut hits = Vec::new();
         for &pat in group.patterns {
             if matches_behavior_pattern(
                 pat,
-                &folded,
-                &deobf_folded,
+                &folded_clean,
+                &deobf_clean,
                 &lower_raw,
                 &deobf_raw,
                 has_diacritics,
@@ -2204,6 +2262,10 @@ fn analyze_text(
             }
         }
         if !hits.is_empty() {
+            raw_groups.push(group.id.to_string());
+            if semantic_only && !SEMANTIC_ONLY_EXPLICIT_GROUPS.contains(group.id) {
+                continue;
+            }
             matched_groups.push(group.id.to_string());
             if group.id == "isolation" {
                 isolation_hits = hits.clone();
@@ -2227,16 +2289,20 @@ fn analyze_text(
     }
 
     for rule in CHAT_SHORTHAND_RULES.iter() {
-        if semantic_only && !SEMANTIC_ONLY_EXPLICIT_GROUPS.contains(rule.group_id) {
+        if raw_groups.iter().any(|g| g == rule.group_id) {
             continue;
         }
-        if matched_groups.iter().any(|g| g == rule.group_id) {
-            continue;
-        }
-        if rule.regex.is_match(&deobf_folded)
+        if rule.regex.is_match(&deobf_clean)
             || rule.regex.is_match(&deobf_raw)
-            || rule.regex.is_match(&folded)
+            || rule.regex.is_match(&folded_clean)
         {
+            raw_groups.push(rule.group_id.to_string());
+            if semantic_only && !SEMANTIC_ONLY_EXPLICIT_GROUPS.contains(rule.group_id) {
+                continue;
+            }
+            if matched_groups.iter().any(|g| g == rule.group_id) {
+                continue;
+            }
             matched_groups.push(rule.group_id.to_string());
             if rule.group_id == "isolation" {
                 isolation_hits = vec![rule.tag];
@@ -2309,6 +2375,12 @@ fn analyze_text(
             62u32,
             "Dấu hiệu mạo danh công an / viện kiểm sát đe dọa rửa tiền hoặc ép chứng minh tài chính",
             &*FAKE_POLICE_SCAM_RE,
+        ),
+        (
+            "fake_prize_transfer",
+            52u32,
+            "Dấu hiệu lừa chuyển tiền / đóng phí để nhận thưởng hoặc nhận quà",
+            &*FAKE_PRIZE_TRANSFER_RE,
         ),
     ] {
         if re.is_match(&deobf_folded) {
@@ -2386,6 +2458,16 @@ fn analyze_text(
         };
     }
 
+    let has_short_semantic_evidence = !matched_groups.is_empty()
+        || !raw_groups.is_empty()
+        || SHORT_PROFANITY_FOLDED_RE.is_match(&folded_clean)
+        || (has_diacritics && SHORT_PROFANITY_ACCENTED_RE.is_match(&lower_raw));
+
+    let sem_word_count = if folded_clean.is_empty() {
+        0
+    } else {
+        folded_clean.split(' ').count()
+    };
     let word_count = if folded.is_empty() {
         0
     } else {
@@ -2394,7 +2476,7 @@ fn analyze_text(
     let allow_ai_only = !matched_groups.is_empty() || (word_count >= 10 && folded.len() >= 45);
 
     let mut ai_semantic = None;
-    let sem_input = strip_zero_width(raw_text);
+    let sem_input = sem_clean_raw;
     let trimmed_sem = sem_input.trim();
     let is_bare_url_text = URL_IN_TEXT_RE
         .find(trimmed_sem)
@@ -2407,8 +2489,8 @@ fn analyze_text(
             g.patterns.iter().any(|&pat| {
                 matches_behavior_pattern(
                     pat,
-                    &folded,
-                    &deobf_folded,
+                    &folded_clean,
+                    &deobf_clean,
                     &lower_raw,
                     &deobf_raw,
                     has_diacritics,
@@ -2419,7 +2501,7 @@ fn analyze_text(
 
     if !disable_semantic && !is_benign_security_warning && !is_bare_url_text && !skip_proper_name_sem {
         if let Some(sem) = semantic_model {
-            if folded.len() >= min_sem_chars {
+            if folded_clean.len() >= min_sem_chars {
                 let mut pred = sem.predict(&sem_input);
                 let sem_lower = sem_input.to_lowercase();
                 if sem_lower != sem_input {
@@ -2427,18 +2509,20 @@ fn analyze_text(
                     let orig_pts = compute_sem_pts(
                         &pred,
                         semantic_only,
-                        word_count,
-                        folded.len(),
+                        sem_word_count,
+                        folded_clean.len(),
                         matched_groups.len(),
+                        has_short_semantic_evidence,
                         allow_ai_only,
                         is_legal_news_context,
                     );
                     let lower_pts = compute_sem_pts(
                         &lower_pred,
                         semantic_only,
-                        word_count,
-                        folded.len(),
+                        sem_word_count,
+                        folded_clean.len(),
                         matched_groups.len(),
+                        has_short_semantic_evidence,
                         allow_ai_only,
                         is_legal_news_context,
                     );
@@ -2456,9 +2540,10 @@ fn analyze_text(
                 let sem_pts = compute_sem_pts(
                     &pred,
                     semantic_only,
-                    word_count,
-                    folded.len(),
+                    sem_word_count,
+                    folded_clean.len(),
                     matched_groups.len(),
+                    has_short_semantic_evidence,
                     allow_ai_only,
                     is_legal_news_context,
                 );

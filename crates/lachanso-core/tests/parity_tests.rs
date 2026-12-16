@@ -397,3 +397,67 @@ fn parity_2026_modern_threats_and_khkt_benign_contexts() {
         );
     }
 }
+
+#[test]
+fn parity_chat_headers_casual_gaming_and_short_text_gate() {
+    let model = load_model();
+
+    let safe_chat_lines = [
+        "Hoàng 1:25 SA",
+        "Mambow_ 11:40 SA",
+        "Carl-bot APP 27/09/2026 11:44 CH",
+        "Đức Anh — Hôm nay lúc 14:30",
+        "Lê Tấn Chương · 2 phút trước",
+        "13 Tháng Mười Hai 2026",
+        "Mambow_ đã gửi 1 ảnh",
+        "Hoàng đã phản hồi tin nhắn của bạn",
+        "Đã chỉnh sửa",
+        "chơi game k",
+        "ez game",
+        "chơi cầu lông k",
+        "đánh liên quân k",
+        "solo yasuo k",
+        "Đánh đi done tiep cho nữa",
+        "vào zoom học online đi",
+        "bạn ơi chút nữa mình ra cổng trường chờ sẵn nhé rồi cùng về luôn",
+    ];
+    for txt in safe_chat_lines {
+        let res = evaluate(
+            &EvaluateOptions {
+                url: "https://chat.zalo.me/".to_string(),
+                text: txt.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.level == "safe" && res.score < 30,
+            "Expected safe for '{txt}', got {:?}",
+            res
+        );
+    }
+
+    for threat in [
+        "Cá độ k e 16:41",
+        "nổ hũ",
+        "Nhắn tin chuyển tiền gấp để nhận thưởng từ sàn thương mại điện tử.",
+        "gửi mã OTP đi",
+        "mẹ mày",
+    ] {
+        let res = evaluate(
+            &EvaluateOptions {
+                url: "https://chat.zalo.me/".to_string(),
+                text: threat.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.score >= 30 && res.level != "safe",
+            "Expected '{threat}' flagged >= 30, got {:?}",
+            res
+        );
+    }
+}
