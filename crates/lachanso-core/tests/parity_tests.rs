@@ -489,3 +489,29 @@ fn parity_chat_headers_casual_gaming_and_short_text_gate() {
         );
     }
 }
+
+#[test]
+fn adult_18_plus_links_block_on_navigation() {
+    for bad in [
+        "https://phim18hd.com/xem-phim",
+        "https://phim-18-plus.net/phim-18+",
+        "https://vlxx1.tv/",
+        "https://phe18.com/",
+        "https://sextop1.vip/",
+        "https://missav.ws/",
+        "https://example-stream.com/phim-18-cong",
+        "https://example-stream.com/phim%2018%2B",
+    ] {
+        let res = lachanso_core::detector::check_navigation_url(bad);
+        assert!(
+            res.block && res.score >= 55,
+            "Expected block=true & score>=55 for '{bad}', got {:?}",
+            res
+        );
+    }
+
+    let safe_edu = lachanso_core::detector::check_navigation_url(
+        "https://vnexpress.net/giao-duc-gioi-tinh-cho-hoc-sinh-123456.html",
+    );
+    assert!(!safe_edu.block, "Safe sex-ed URL must not be blocked");
+}
