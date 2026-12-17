@@ -839,6 +839,18 @@ static FAKE_PRIZE_TRANSFER_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?:chuyen\s+tien|ck|nop\s+tien|dong\s+phi).{0,24}(?:nhan\s+thuong|trung\s+thuong|nhan\s+qua)").unwrap()
 });
 
+static FAKE_DEPOSIT_BONUS_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"\bnap\s+(?:tien\s+|the\s+)?\d+\s*(?:k|nghin|ngan|tr|trieu|d|vnd)?\s*(?:nhan|tang|an|lay|rut|duoc|len|x\s*[2-9]|gap\s+doi)\b").unwrap()
+});
+
+static OBFUSCATED_GAMBLING_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:^|\s)(?:keo\s*(?:tx|tai\s*xiu|bong|thom|xien|nha\s*cai)|tai\s*xiu|ca\s*do|ca\s*cuoc|no\s*hu|xoc\s*dia|lo\s*de)(?:$|\s|[?!.,:;])").unwrap()
+});
+
+static GAMBLING_SEM_KEO_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bkeo\b").unwrap());
+static GAMBLING_SEM_TX_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\btx\b").unwrap());
+static GAMBLING_SEM_CD_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)\bcd\b").unwrap());
+
 static SHORT_PROFANITY_FOLDED_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?:^|\s)(?:me may|dm|dkm|vkl|clmm?)(?:$|\s|[?!.,:;])").unwrap()
 });
@@ -868,7 +880,7 @@ static FAKE_VNEID_APK_RE: Lazy<Regex> = Lazy::new(|| {
 });
 
 static FAKE_POLICE_SCAM_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?:(?:lien quan.{0,22}(?:rua tien|ma tuy|duong day|chuyen an)|lenh bat|vien kiem sat).{0,45}(?:chung minh tai chinh|chung minh vo toi|chuyen tien|phong rieng|mo zoom|khong duoc tat cam)|(?:vao phong rieng|mo zoom|khong duoc tat cam).{0,55}(?:bo cong an|cong an|vien kiem sat|dieu tra|chuyen an))").unwrap()
+    Regex::new(r"(?:(?:lien quan.{0,22}(?:rua tien|ma tuy|duong day|chuyen an)|lenh bat|vien kiem sat).{0,45}(?:chung minh tai chinh|chung minh vo toi|chuyen tien|phong rieng|mo zoom|khong duoc tat cam)|(?:vao phong rieng|mo zoom|khong duoc tat cam).{0,55}(?:bo cong an|cong an|vien kiem sat|dieu tra|chuyen an)|(?:bo cong an|cong an|vien kiem sat|canh sat).{0,45}(?:chuyen tien|chuyen khoan|nop tien|gui ma otp|stk).{0,40}(?:giu bi mat|dung noi|khong duoc noi|phong rieng|mo zoom)|(?:giu bi mat|dung noi|khong duoc noi).{0,40}(?:bo cong an|cong an|vien kiem sat|canh sat).{0,45}(?:chuyen tien|chuyen khoan|nop tien|ma otp))").unwrap()
 });
 
 static VN_DIACRITIC_RE: Lazy<Regex> = Lazy::new(|| {
@@ -2399,6 +2411,36 @@ fn analyze_text(
         }
     }
 
+    if FAKE_DEPOSIT_BONUS_RE.is_match(&deobf_folded) {
+        if !matched_groups.iter().any(|g| g == "gambling_illegal") {
+            matched_groups.push("gambling_illegal".to_string());
+        }
+        if !raw_groups.iter().any(|g| g == "gambling_illegal") {
+            raw_groups.push("gambling_illegal".to_string());
+        }
+        score += 48;
+        signals.push(Signal {
+            id: "fake_deposit_bonus".to_string(),
+            severity: "high".to_string(),
+            title: "Dấu hiệu dụ dỗ nạp tiền nhận thưởng / nhân đôi (cá độ hoặc lừa đảo)".to_string(),
+        });
+    }
+
+    if deobf_raw != lower_raw.trim() && OBFUSCATED_GAMBLING_RE.is_match(&deobf_clean) {
+        if !matched_groups.iter().any(|g| g == "gambling_illegal") {
+            matched_groups.push("gambling_illegal".to_string());
+        }
+        if !raw_groups.iter().any(|g| g == "gambling_illegal") {
+            raw_groups.push("gambling_illegal".to_string());
+        }
+        score += 52;
+        signals.push(Signal {
+            id: "obfuscated_gambling".to_string(),
+            severity: "high".to_string(),
+            title: "Phát hiện từ khóa cá độ / tài xỉu cố tình chèn ký tự ẩn để né bộ lọc".to_string(),
+        });
+    }
+
     for hit in detect_vietnamese_spoonerism(raw_text) {
         if !matched_groups.iter().any(|g| g == hit.group_id) {
             matched_groups.push(hit.group_id.to_string());
@@ -2476,7 +2518,17 @@ fn analyze_text(
     let allow_ai_only = !matched_groups.is_empty() || (word_count >= 10 && folded.len() >= 45);
 
     let mut ai_semantic = None;
-    let sem_input = sem_clean_raw;
+    let mut sem_input = sem_clean_raw;
+    if semantic_only && raw_groups.iter().any(|g| g == "gambling_illegal") {
+        let step1 = deobfuscate_chat_text(&sem_input);
+        let step2 = GAMBLING_SEM_KEO_RE.replace_all(&step1, "kèo");
+        let step3 = GAMBLING_SEM_TX_RE.replace_all(&step2, "tài xỉu");
+        let step4 = GAMBLING_SEM_CD_RE.replace_all(&step3, "cá độ");
+        let expanded = step4.into_owned();
+        if !expanded.is_empty() && expanded != sem_input {
+            sem_input = expanded;
+        }
+    }
     let trimmed_sem = sem_input.trim();
     let is_bare_url_text = URL_IN_TEXT_RE
         .find(trimmed_sem)

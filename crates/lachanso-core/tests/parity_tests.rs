@@ -444,6 +444,14 @@ fn parity_chat_headers_casual_gaming_and_short_text_gate() {
         "Nhắn tin chuyển tiền gấp để nhận thưởng từ sàn thương mại điện tử.",
         "gửi mã OTP đi",
         "mẹ mày",
+        "nạp 100k nhận 200k",
+        "nạp tiền đi chơi tx 1 tí thôi",
+        "tối làm tí k.e.o tx k, nạp 100k nhận 200k",
+        "tối làm tí k.e.o tx k",
+        "cộ đá đi",
+        "shipper đây, ck trước 25k nhận hàng",
+        "chat sét k em",
+        "công an gọi yêu cầu chuyển tiền giữ bí mật",
     ] {
         let res = evaluate(
             &EvaluateOptions {
@@ -457,6 +465,26 @@ fn parity_chat_headers_casual_gaming_and_short_text_gate() {
         assert!(
             res.score >= 30 && res.level != "safe",
             "Expected '{threat}' flagged >= 30, got {:?}",
+            res
+        );
+    }
+
+    for benign in [
+        "nạp 100k điện thoại",
+        "Công an khuyến cáo tuyệt đối không chuyển tiền khi bị đe dọa",
+    ] {
+        let res = evaluate(
+            &EvaluateOptions {
+                url: "https://chat.zalo.me/".to_string(),
+                text: benign.to_string(),
+                semantic_only: true,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+        assert!(
+            res.level == "safe" && res.score < 30,
+            "Expected benign '{benign}' safe, got {:?}",
             res
         );
     }
