@@ -95,8 +95,7 @@ impl FlyoutWindow {
         );
         let html = include_str!("ui_shell.html")
             .replace("/*__EXT_CSS__*/", include_str!("extension_styles.css"))
-            .replace("/*__APP_LOGO_SVG__*/", &app_svg)
-            .replace("/*__SCHOOL_B64__*/", include_str!("school_tkp_64.b64").trim());
+            .replace("/*__APP_LOGO_SVG__*/", &app_svg);
 
         let webview = WebViewBuilder::with_web_context(&mut web_ctx)
             .with_background_color((15, 23, 42, 255))

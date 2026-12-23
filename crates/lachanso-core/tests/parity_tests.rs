@@ -407,7 +407,7 @@ fn parity_chat_headers_casual_gaming_and_short_text_gate() {
         "Mambow_ 11:40 SA",
         "Carl-bot APP 27/09/2026 11:44 CH",
         "Đức Anh — Hôm nay lúc 14:30",
-        "Lê Tấn Chương · 2 phút trước",
+        "Nguyễn Văn A · 2 phút trước",
         "13 Tháng Mười Hai 2026",
         "Mambow_ đã gửi 1 ảnh",
         "Hoàng đã phản hồi tin nhắn của bạn",

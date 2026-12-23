@@ -454,7 +454,7 @@ fn show_options_dialog(opts: &mut SetupOptions, install_dir: &Path) -> OptionsDi
         );
 
         let header_txt = format!(
-            "Lá Chắn Số v{} — Bảo vệ máy tính (THPT Trần Kỳ Phong)\nThư mục cài đặt: {}",
+            "Lá Chắn Số v{} — Bảo vệ máy tính\nThư mục cài đặt: {}",
             env!("CARGO_PKG_VERSION"),
             install_dir.display()
         );
@@ -744,7 +744,7 @@ fn register_uninstall_entry(
 
     set_reg_sz(hkey, "DisplayName", APP_TITLE);
     set_reg_sz(hkey, "DisplayVersion", env!("CARGO_PKG_VERSION"));
-    set_reg_sz(hkey, "Publisher", "THPT Trần Kỳ Phong — Lá Chắn Số");
+    set_reg_sz(hkey, "Publisher", "Lá Chắn Số");
     set_reg_sz(hkey, "InstallLocation", &install_dir.to_string_lossy());
     set_reg_sz(hkey, "DisplayIcon", &icon_path.to_string_lossy());
     set_reg_sz(
