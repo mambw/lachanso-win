@@ -515,3 +515,127 @@ fn adult_18_plus_links_block_on_navigation() {
     );
     assert!(!safe_edu.block, "Safe sex-ed URL must not be blocked");
 }
+
+#[test]
+fn canonical_60_case_parity_v2() {
+    use lachanso_core::{evaluate_with_kill_chain, KillChainTracker};
+    let model = load_model();
+    assert_eq!(model.version(), 2);
+
+    let spec_path = PathBuf::from(r"D:\Workspace\AntiScamGuard\test\parity_v2.json");
+    let raw = std::fs::read_to_string(&spec_path).expect("Failed to read parity_v2.json");
+    let spec: serde_json::Value = serde_json::from_str(&raw).expect("Invalid parity_v2.json");
+
+    let mut single_dump = serde_json::Map::new();
+    for c in spec["single_cases"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let url = c["url"].as_str().unwrap_or("");
+        let text = c["text"].as_str().unwrap_or("");
+        let semantic_only = c["semanticOnly"].as_bool().unwrap_or(false);
+        let expected_level = c["expectedLevel"].as_str().unwrap();
+
+        let res = evaluate(
+            &EvaluateOptions {
+                url: url.to_string(),
+                text: text.to_string(),
+                semantic_only,
+                ..Default::default()
+            },
+            Some(&model),
+        );
+
+        single_dump.insert(
+            id.to_string(),
+            serde_json::json!({
+                "score": res.score,
+                "level": res.level,
+                "xaiCount": res.xai_tokens.len(),
+            }),
+        );
+
+        if expected_level == "medium_or_high" {
+            assert!(
+                res.level == "medium" || res.level == "high",
+                "{id}: expected medium/high, got {} ({})",
+                res.level,
+                res.score
+            );
+        } else {
+            assert_eq!(
+                res.level, expected_level,
+                "{id}: expected {expected_level}, got {} ({}) [{:?}]",
+                res.level, res.score, res.signals
+            );
+        }
+        if let Some(min_s) = c["minScore"].as_u64() {
+            assert!(
+                res.score as u64 >= min_s,
+                "{id}: expected score >= {min_s}, got {}",
+                res.score
+            );
+        }
+        if let Some(max_s) = c["maxScore"].as_u64() {
+            assert!(
+                res.score as u64 <= max_s,
+                "{id}: expected score <= {max_s}, got {}",
+                res.score
+            );
+        }
+    }
+
+    let mut kc_dump = serde_json::Map::new();
+    for seq in spec["kill_chain_sequences"].as_array().unwrap() {
+        let id = seq["id"].as_str().unwrap();
+        let thread_id = seq["threadId"].as_str().unwrap();
+        let turns = seq["turns"].as_array().unwrap();
+        let expected_active = seq["expectedActive"].as_bool().unwrap();
+        let expected_level = seq["expectedFinalLevel"].as_str().unwrap();
+
+        let mut tracker = KillChainTracker::new();
+        let base_time = 1_700_000_000_000u64;
+        let mut last_res = None;
+        for (i, turn) in turns.iter().enumerate() {
+            last_res = Some(evaluate_with_kill_chain(
+                &EvaluateOptions {
+                    text: turn.as_str().unwrap().to_string(),
+                    thread_id: Some(thread_id.to_string()),
+                    now_ms: Some(base_time + (i as u64) * 20_000),
+                    ..Default::default()
+                },
+                Some(&model),
+                Some(&mut tracker),
+            ));
+        }
+        let lr = last_res.unwrap();
+        let active = lr.kill_chain.as_ref().map(|k| k.active).unwrap_or(false);
+        let stages = lr.kill_chain.as_ref().map(|k| k.stages.len()).unwrap_or(0);
+
+        kc_dump.insert(
+            id.to_string(),
+            serde_json::json!({
+                "score": lr.score,
+                "level": lr.level,
+                "active": active,
+                "stages": stages,
+            }),
+        );
+
+        assert_eq!(active, expected_active, "{id}: active mismatch");
+        assert_eq!(lr.level, expected_level, "{id}: level mismatch (score={})", lr.score);
+        if let Some(min_s) = seq["minFinalScore"].as_u64() {
+            assert!(lr.score as u64 >= min_s, "{id}: final score {}", lr.score);
+        }
+        if let Some(max_s) = seq["maxFinalScore"].as_u64() {
+            assert!(lr.score as u64 <= max_s, "{id}: final score {}", lr.score);
+        }
+        if let Some(min_st) = seq["minStages"].as_u64() {
+            assert!(stages as u64 >= min_st, "{id}: stages {stages}");
+        }
+    }
+
+    let dump = serde_json::json!({ "single": single_dump, "kill_chain": kc_dump });
+    let _ = std::fs::write(
+        r"E:\Temp\parity_rust.json",
+        serde_json::to_string_pretty(&dump).unwrap(),
+    );
+}

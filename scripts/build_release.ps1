@@ -66,7 +66,7 @@ try {
         version  = $version
         setupUrl = "https://github.com/mambw/lachanso-win/releases/download/v$version/lachanso-win-setup-v$version.exe"
         sha256   = $setupSha256
-        notes    = "Cập nhật Lá Chắn Số Windows v${version}: bộ lọc 4 tầng chống báo nhầm tiêu đề giờ chat & câu ngắn BGE-M3, gia cố nhận diện lừa đảo 2025-2026."
+        notes    = "Lá Chắn Số Windows v${version}: Lõi AI ngữ nghĩa song ngữ LCS2 (2,50 MiB), giải thích XAI tại thiết bị, phát hiện chuỗi thao túng đa lượt (Kill-Chain) và giao diện 2.0 đồng bộ 3 nền tảng."
     }
     $jsonText = $manifestObj | ConvertTo-Json -Depth 4
     [System.IO.File]::WriteAllText($versionJsonPath, $jsonText, [System.Text.UTF8Encoding]::new($false))

@@ -258,6 +258,8 @@ impl AlertOverlaySlot {
             "level": a.level,
             "snippet": a.snippet,
             "reasons": a.reasons,
+            "xai_tokens": a.xai_tokens,
+            "kill_chain": a.kill_chain,
             "app_name": a.app_name,
             "expanded": self.expanded,
             "bg_hex": bg_hex,

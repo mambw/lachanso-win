@@ -135,8 +135,8 @@
             <span class="brand-logo-app" aria-label="Lá Chắn Số">/*__APP_LOGO_SVG__*/</span>
           </div>
           <div class="brand-stack">
-            <div class="brand-title">Lá Chắn Số</div>
-            <div class="brand-sub">Bảo vệ máy tính</div>
+            <div class="brand-title">Lá Chắn Số 2.0</div>
+            <div class="brand-sub">Bảo vệ máy tính · LCS2</div>
           </div>
         </div>
         <div class="header-actions">
@@ -157,9 +157,14 @@
       <!-- Tab 1: Bảo vệ máy tính & Song song Extension -->
       <section id="tab-pc" class="tab-panel">
         <div class="tier-grid" aria-label="Kiến trúc AI cục bộ">
-          <div class="tier-chip"><strong>Tầng 1A · Luật</strong><span>&lt; 1 ms</span></div>
-          <div class="tier-chip"><strong>Tầng 1B · BGE-M3</strong><span>2,32 MB</span></div>
+          <div class="tier-chip"><strong>1A · Luật+URL</strong><span>&lt; 1 ms</span></div>
+          <div class="tier-chip"><strong>1B · LCS2</strong><span>2,50 MiB</span></div>
           <div class="tier-chip"><strong>cua-UIA · Win32</strong><span>Song song</span></div>
+        </div>
+
+        <div class="diag-grid" style="margin:0 0 10px;">
+          <div class="diag-item"><span class="diag-item__k">Cảnh báo đã ghi</span><span class="diag-item__v" id="stat-alerts">0</span></div>
+          <div class="diag-item"><span class="diag-item__k">Lõi AI / Giọng Việt</span><span class="diag-item__v" id="stat-engine">LCS2 · Sẵn sàng</span></div>
         </div>
 
         <div id="pc-status" class="status-box" data-level="safe">
@@ -180,6 +185,7 @@
         <div class="btn-stack-actions">
           <button id="btn-toggle-pc" class="btn btn--primary btn--full" type="button">Tạm dừng Bảo vệ máy tính</button>
         </div>
+        <div class="privacy-bar">Xử lý 100% tại thiết bị · 0 byte dữ liệu gửi ra ngoài</div>
 
         <div id="ext-banner" class="ext-banner card--spaced">
           <div class="ext-banner__head">
@@ -204,6 +210,13 @@
           <span class="overline">Kiểm tra nhanh nội dung</span>
           <label class="field-label" for="paste-input">Dán tin nhắn, đường dẫn nghi ngờ để phân tích cục bộ (&lt; 2 ms)</label>
           <textarea id="paste-input" class="textarea" placeholder="Ví dụ: Tối nay vào kèo nhà cái xanh chín... hoặc https://may88.attorney/"></textarea>
+          <div class="kc-toggle-bar">
+            <label for="chk-win-kc">
+              <input id="chk-win-kc" type="checkbox" />
+              <span>Hội thoại nhiều lượt (Kill-Chain)</span>
+            </label>
+            <button id="btn-reset-kc" class="btn btn--xs" type="button">Đặt lại luồng</button>
+          </div>
           <div class="btn-row">
             <button id="btn-check-local" class="btn btn--primary btn--grow" type="button">Kiểm tra ngay</button>
             <button id="btn-check-clear" class="btn" type="button">Xoá</button>
@@ -218,6 +231,7 @@
           <div class="score-meter" aria-hidden="true">
             <div class="score-meter__fill" id="check-meter-fill" style="width: 4%"></div>
           </div>
+          <div id="check-insights"></div>
           <ul class="signal-list" id="check-signals"></ul>
           <div class="btn-row">
             <button id="btn-speak-result" class="btn btn--compact" type="button">Đọc to cảnh báo</button>
@@ -269,11 +283,17 @@
         </div>
 
         <div class="card">
-          <span class="overline">Cập nhật phiên bản</span>
+          <span class="overline">Chẩn đoán lõi AI &amp; Cập nhật</span>
           <div class="status-box__top">
-            <h2 class="card__title" style="margin:0;">Phiên bản hiện tại: <span id="app-version">v1.0.6</span></h2>
+            <h2 class="card__title" style="margin:0;">Phiên bản hiện tại: <span id="app-version">v2.0.0</span></h2>
           </div>
-          <div id="upd-status" class="muted" style="font-size:12px;margin-top:6px;">
+          <div class="diag-grid">
+            <div class="diag-item"><span class="diag-item__k">Mô hình 1B</span><span class="diag-item__v" id="diag-win-model">LCS2 INT8</span></div>
+            <div class="diag-item"><span class="diag-item__k">Từ vựng</span><span class="diag-item__v" id="diag-win-vocab">16.000 token</span></div>
+            <div class="diag-item"><span class="diag-item__k">Giọng Việt TTS</span><span class="diag-item__v" id="diag-win-piper">Kiểm tra...</span></div>
+            <div class="diag-item"><span class="diag-item__k">Kill-Chain</span><span class="diag-item__v">RAM · 16 luồng</span></div>
+          </div>
+          <div id="upd-status" class="muted" style="font-size:12px;margin-top:8px;">
             Kiểm tra bản vá lỗi &amp; dữ liệu nhận diện mới từ GitHub.
           </div>
           <div class="btn-row" style="margin-top:8px;">
@@ -349,7 +369,11 @@
 
         document.getElementById('btn-check-local').addEventListener('click', function () {
           var text = document.getElementById('paste-input').value.trim();
-          if (text) sendIpc({ cmd: 'check_text', text: text });
+          var kcOn = document.getElementById('chk-win-kc').checked;
+          if (text) sendIpc({ cmd: 'check_text', text: text, thread_id: kcOn ? 'win-tester' : null });
+        });
+        document.getElementById('btn-reset-kc').addEventListener('click', function () {
+          sendIpc({ cmd: 'reset_kill_chain', thread_id: 'win-tester' });
         });
         document.getElementById('btn-check-clear').addEventListener('click', function () {
           document.getElementById('paste-input').value = '';
@@ -427,6 +451,17 @@
           }
         };
 
+        window.__LCS_KC_RESET__ = function () {
+          var box = document.getElementById('check-result');
+          box.hidden = false;
+          box.dataset.level = 'safe';
+          document.getElementById('check-head').textContent = 'Đã đặt lại luồng Kill-Chain';
+          document.getElementById('check-score').textContent = '0/100';
+          document.getElementById('check-meter-fill').style.width = '4%';
+          document.getElementById('check-insights').innerHTML = '';
+          document.getElementById('check-signals').innerHTML = '<li>Bộ nhớ chuỗi hội thoại trên RAM đã được làm trống.</li>';
+        };
+
         window.__LCS_CHECK_RESULT__ = function (res) {
           var box = document.getElementById('check-result');
           box.hidden = false;
@@ -434,6 +469,42 @@
           document.getElementById('check-head').textContent = res.level_label || 'An toàn';
           document.getElementById('check-score').textContent = (res.score || 0) + '/100';
           document.getElementById('check-meter-fill').style.width = Math.max(4, res.score || 0) + '%';
+
+          var insHtml = '';
+          var lb = res.layer_breakdown;
+          if (lb || res.latency_ms != null) {
+            var cls = function (v) { return v >= 45 ? 'is-hot' : v >= 20 ? 'is-warm' : ''; };
+            insHtml += '<div class="layer-strip">';
+            if (lb) {
+              insHtml += '<span class="layer-pill ' + cls(lb.url_score || 0) + '">URL +' + (lb.url_score || 0) + '</span>';
+              insHtml += '<span class="layer-pill ' + cls(lb.rule_score || 0) + '">Luật +' + (lb.rule_score || 0) + '</span>';
+              insHtml += '<span class="layer-pill ' + cls(lb.semantic_score || 0) + '">AI 1B +' + (lb.semantic_score || 0) + '</span>';
+              if ((lb.kill_chain_bonus || 0) > 0) {
+                insHtml += '<span class="layer-pill is-hot">Chuỗi +' + lb.kill_chain_bonus + '</span>';
+              }
+            }
+            if (res.latency_ms != null) {
+              insHtml += '<span class="layer-pill layer-pill--latency">' + Number(res.latency_ms).toFixed(2) + ' ms</span>';
+            }
+            insHtml += '</div>';
+          }
+          var xai = Array.isArray(res.xai_tokens) ? res.xai_tokens : [];
+          if (xai.length > 0) {
+            insHtml += '<div class="xai-section"><span class="xai-label">Từ khóa AI ngữ nghĩa chú ý (XAI)</span><div class="xai-chips">' +
+              xai.slice(0, 4).map(function (t) {
+                return '<span class="xai-chip"><span>' + escHtml(t.token) + '</span><span class="xai-chip__w">' + Math.round((t.score || 0) * 100) + '%</span></span>';
+              }).join('') + '</div></div>';
+          }
+          var kc = res.kill_chain;
+          if (kc && Array.isArray(kc.stage_labels) && kc.stage_labels.length >= 2) {
+            var steps = kc.stage_labels.map(function (s) {
+              return '<span class="kc-step">' + escHtml(s) + '</span>';
+            }).join('<span class="kc-arrow">→</span>');
+            var bTxt = (kc.escalation_bonus || 0) > 0 ? '+' + kc.escalation_bonus + ' điểm' : (kc.turn_count || 0) + ' lượt';
+            insHtml += '<div class="kc-stepper"><div class="kc-stepper__head"><span>Chuỗi thao túng (Kill-Chain)</span><span>' + escHtml(bTxt) + '</span></div><div class="kc-steps">' + steps + '</div></div>';
+          }
+          document.getElementById('check-insights').innerHTML = insHtml;
+
           var ul = document.getElementById('check-signals');
           if (!res.signals || res.signals.length === 0) {
             ul.innerHTML = '<li>Không phát hiện dấu hiệu lừa đảo hoặc cá độ.</li>';
@@ -494,8 +565,20 @@
           if (st.app_version) {
             document.getElementById('app-version').textContent = 'v' + st.app_version;
           }
+          var mReady = !!st.model_ready;
+          var pReady = !!st.piper_available;
+          var statEng = document.getElementById('stat-engine');
+          if (statEng) statEng.textContent = (mReady ? 'LCS2 OK' : 'Luật') + ' · ' + (pReady ? 'Piper vi' : 'SAPI');
+          var dMod = document.getElementById('diag-win-model');
+          if (dMod) dMod.textContent = mReady ? ('LCS' + (st.model_version || 2) + ' INT8') : 'Dự phòng Luật';
+          var dVoc = document.getElementById('diag-win-vocab');
+          if (dVoc) dVoc.textContent = st.model_vocab ? (Number(st.model_vocab).toLocaleString('vi-VN') + ' token') : '0';
+          var dPip = document.getElementById('diag-win-piper');
+          if (dPip) dPip.textContent = pReady ? 'Piper vi_VN' : 'Chưa cài';
 
           var alerts = Array.isArray(st.recent_alerts) ? st.recent_alerts : [];
+          var statAl = document.getElementById('stat-alerts');
+          if (statAl) statAl.textContent = String(alerts.length);
           document.getElementById('logs-count').textContent = String(alerts.length);
           var logsEl = document.getElementById('logs-list');
           if (alerts.length === 0) {

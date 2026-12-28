@@ -6,8 +6,9 @@ pub mod win_hooks;
 
 use chrono::Local;
 use lachanso_core::{
-    check_navigation_url, evaluate, fold_vietnamese, redact_sensitive, AlertLogEntry,
-    EvaluateOptions, EvaluationResult, SemanticModel, StateStore,
+    check_navigation_url, evaluate, evaluate_with_kill_chain, fold_vietnamese, redact_sensitive,
+    AlertLogEntry, EvaluateOptions, EvaluationResult, KillChainState, KillChainTracker,
+    SemanticModel, StateStore, TokenAttribution,
 };
 use lru::LruCache;
 use std::collections::HashSet;
@@ -25,6 +26,8 @@ pub struct OverlayPillAlert {
     pub level: String,
     pub snippet: String,
     pub reasons: Vec<String>,
+    pub xai_tokens: Vec<TokenAttribution>,
+    pub kill_chain: Option<KillChainState>,
     pub anchor_rect: [i32; 4], // x, y right next to target message or window corner
     pub win_rect: [i32; 4],
     pub app_name: String,
@@ -147,7 +150,7 @@ pub fn now_epoch_ms() -> u64 {
 /// 3) AddClipboardFormatListener (`WM_CLIPBOARDUPDATE`)
 pub fn spawn_protection_runtime(
     state: Arc<Mutex<StateStore>>,
-    model: Arc<SemanticModel>,
+    model: Option<Arc<SemanticModel>>,
     ui_notify: mpsc::Sender<DriverEvent>,
 ) {
     let (pipe_tx, pipe_rx) = mpsc::channel::<native_host::NativeMessage>();
@@ -260,7 +263,7 @@ pub fn spawn_protection_runtime(
     // Clipboard evaluator thread
     {
         let st = Arc::clone(&state);
-        let md = Arc::clone(&model);
+        let md = model.clone();
         let tx = ui_notify.clone();
         thread::Builder::new()
             .name("lachanso-clip-eval".to_string())
@@ -292,7 +295,7 @@ pub fn spawn_protection_runtime(
                                 text: trimmed.to_string(),
                                 ..Default::default()
                             },
-                            Some(&md),
+                            md.as_deref(),
                         )
                     } else {
                         evaluate(
@@ -300,7 +303,7 @@ pub fn spawn_protection_runtime(
                                 text: trimmed.to_string(),
                                 ..Default::default()
                             },
-                            Some(&md),
+                            md.as_deref(),
                         )
                     };
 
@@ -339,6 +342,8 @@ pub fn spawn_protection_runtime(
                                 level: entry.level,
                                 snippet: entry.snippet_redacted,
                                 reasons: entry.reasons,
+                                xai_tokens: res.xai_tokens.clone(),
+                                kill_chain: res.kill_chain.clone(),
                                 anchor_rect: [
                                     fg.rect[2] - 320,
                                     fg.rect[1] + 72,
@@ -358,7 +363,7 @@ pub fn spawn_protection_runtime(
     // COM STA UIA Batch Evaluator thread (SetWinEventHook consumer)
     {
         let st = Arc::clone(&state);
-        let md = Arc::clone(&model);
+        let md = model.clone();
         let tx = ui_notify;
         thread::Builder::new()
             .name("lachanso-uia-sta".to_string())
@@ -370,6 +375,8 @@ pub fn spawn_protection_runtime(
                     level_label: String,
                     snippet_redacted: String,
                     reasons: Vec<String>,
+                    xai_tokens: Vec<TokenAttribution>,
+                    kill_chain: Option<KillChainState>,
                     hostname: String,
                 }
 
@@ -379,6 +386,7 @@ pub fn spawn_protection_runtime(
                 let mut seen_urls = LruCache::<u64, Instant>::new(NonZeroUsize::new(128).unwrap());
                 let mut eval_cache = LruCache::<u64, CachedEval>::new(NonZeroUsize::new(512).unwrap());
                 let mut logged_hashes = LruCache::<u64, u8>::new(NonZeroUsize::new(512).unwrap());
+                let mut kill_chain_tracker = KillChainTracker::new();
                 let mut last_visible_hashes: HashSet<u64> = HashSet::new();
 
                 loop {
@@ -453,18 +461,22 @@ pub fn spawn_protection_runtime(
                             let mut visible_flagged: Vec<(u64, CachedEval, [i32; 4], String)> =
                                 Vec::new();
 
+                            let thread_key = format!("{}|{}", fg.process_name, fg.title);
                             for node in nodes {
-                                let hash = fnv1a_64(node.text.as_bytes());
+                                let hash = fnv1a_64(format!("{}|{}", thread_key, node.text).as_bytes());
                                 let cached = if let Some(hit) = eval_cache.get(&hash) {
                                     hit.clone()
                                 } else {
-                                    let res = evaluate(
+                                    let res = evaluate_with_kill_chain(
                                         &EvaluateOptions {
                                             text: node.text.clone(),
                                             semantic_only: true,
+                                            thread_id: Some(thread_key.clone()),
+                                            now_ms: Some(now_epoch_ms()),
                                             ..Default::default()
                                         },
-                                        Some(&md),
+                                        md.as_deref(),
+                                        Some(&mut kill_chain_tracker),
                                     );
                                     let item = CachedEval {
                                         score: res.score,
@@ -475,6 +487,8 @@ pub fn spawn_protection_runtime(
                                             .take(90)
                                             .collect(),
                                         reasons: res.signals.into_iter().map(|s| s.title).collect(),
+                                        xai_tokens: res.xai_tokens,
+                                        kill_chain: res.kill_chain,
                                         hostname: res.hostname,
                                     };
                                     eval_cache.put(hash, item.clone());
@@ -591,6 +605,8 @@ pub fn spawn_protection_runtime(
                                         level: cached.level,
                                         snippet: cached.snippet_redacted,
                                         reasons: cached.reasons,
+                                        xai_tokens: cached.xai_tokens,
+                                        kill_chain: cached.kill_chain,
                                         anchor_rect: rect,
                                         win_rect: fg.rect,
                                         app_name: fg.process_name.clone(),
@@ -666,6 +682,8 @@ pub fn spawn_protection_runtime(
                                         level: entry.level,
                                         snippet: entry.snippet_redacted,
                                         reasons: entry.reasons,
+                                        xai_tokens: vec![],
+                                        kill_chain: None,
                                         anchor_rect: [
                                             fg.rect[2] - 340,
                                             fg.rect[1] + 92,

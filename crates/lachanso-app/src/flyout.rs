@@ -1,5 +1,8 @@
 use crate::tray::TrayStatus;
-use lachanso_core::{evaluate, EvaluateOptions, SemanticModel, StateStore};
+use lachanso_core::{
+    evaluate, evaluate_with_kill_chain, EvaluateOptions, KillChainTracker, SemanticModel,
+    StateStore,
+};
 use lachanso_driver::native_host::{is_valid_extension_id, register_native_messaging_host};
 use lachanso_driver::now_epoch_ms;
 use lachanso_driver::updater::{is_autostart_enabled, set_autostart_enabled};
@@ -40,7 +43,15 @@ enum IpcCommand {
     ToggleProtection,
     OpenExtensionFolder,
     RegisterExtensionId { extension_id: String },
-    CheckText { text: String },
+    CheckText {
+        text: String,
+        #[serde(default)]
+        thread_id: Option<String>,
+    },
+    ResetKillChain {
+        #[serde(default)]
+        thread_id: Option<String>,
+    },
     SpeakText { text: String },
     SetFlag { key: String, value: bool },
     SetAutostart { enabled: bool },
@@ -59,6 +70,11 @@ pub struct FlyoutWindow {
     was_focused: bool,
     last_shown_at: Instant,
     status_note: String,
+    model_ready: bool,
+    model_vocab: usize,
+    model_version: u32,
+    piper_available: bool,
+    kill_chain: KillChainTracker,
 }
 
 impl FlyoutWindow {
@@ -66,6 +82,10 @@ impl FlyoutWindow {
         event_loop: &EventLoopWindowTarget<E>,
         proxy: EventLoopProxy<E>,
         wrap_ipc: fn(String) -> E,
+        model_ready: bool,
+        model_vocab: usize,
+        model_version: u32,
+        piper_available: bool,
     ) -> Result<Self, String> {
         let window = WindowBuilder::new()
             .with_title("Lá Chắn Số — Bảo vệ máy tính")
@@ -115,6 +135,11 @@ impl FlyoutWindow {
             was_focused: false,
             last_shown_at: Instant::now(),
             status_note: String::new(),
+            model_ready,
+            model_vocab,
+            model_version,
+            piper_available,
+            kill_chain: KillChainTracker::new(),
         })
     }
 
@@ -199,6 +224,10 @@ impl FlyoutWindow {
                 "status_note": self.status_note,
                 "autostart_enabled": is_autostart_enabled(),
                 "app_version": env!("CARGO_PKG_VERSION"),
+                "model_ready": self.model_ready,
+                "model_vocab": self.model_vocab,
+                "model_version": self.model_version,
+                "piper_available": self.piper_available,
             })
         };
         let js = format!("if (window.__LCS_UPDATE__) window.__LCS_UPDATE__({payload});");
@@ -215,7 +244,7 @@ impl FlyoutWindow {
         &mut self,
         raw: &str,
         state: &Arc<Mutex<StateStore>>,
-        model: &Arc<SemanticModel>,
+        model: Option<&Arc<SemanticModel>>,
         speak_fn: impl Fn(&str),
     ) -> IpcOutcome {
         let Ok(cmd) = serde_json::from_str::<IpcCommand>(raw) else {
@@ -262,23 +291,32 @@ impl FlyoutWindow {
                 }
                 self.push_state(state);
             }
-            IpcCommand::CheckText { text } => {
+            IpcCommand::CheckText { text, thread_id } => {
                 let raw = text.trim();
                 if !raw.is_empty() {
                     let is_url = raw.starts_with("http://") || raw.starts_with("https://");
-                    let res = evaluate(
-                        &EvaluateOptions {
-                            url: if is_url { raw.to_string() } else { String::new() },
-                            text: raw.to_string(),
-                            ..Default::default()
-                        },
-                        Some(model),
-                    );
+                    let opts = EvaluateOptions {
+                        url: if is_url { raw.to_string() } else { String::new() },
+                        text: raw.to_string(),
+                        thread_id: thread_id.clone(),
+                        now_ms: Some(now_epoch_ms()),
+                        ..Default::default()
+                    };
+                    let res = if thread_id.is_some() {
+                        evaluate_with_kill_chain(&opts, model.map(|m| m.as_ref()), Some(&mut self.kill_chain))
+                    } else {
+                        evaluate(&opts, model.map(|m| m.as_ref()))
+                    };
                     if let Ok(json) = serde_json::to_string(&res) {
                         let js = format!("if (window.__LCS_CHECK_RESULT__) window.__LCS_CHECK_RESULT__({json});");
                         let _ = self.webview.evaluate_script(&js);
                     }
                 }
+            }
+            IpcCommand::ResetKillChain { thread_id } => {
+                self.kill_chain.reset(thread_id.as_deref());
+                let js = "if (window.__LCS_KC_RESET__) window.__LCS_KC_RESET__();";
+                let _ = self.webview.evaluate_script(js);
             }
             IpcCommand::SpeakText { text } => {
                 speak_fn(&text);

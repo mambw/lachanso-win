@@ -1,8 +1,10 @@
-use crate::semantic_ai::{SemanticModel, SemanticPrediction};
+use crate::kill_chain::{KillChainState, KillChainTracker};
+use crate::semantic_ai::{SemanticModel, SemanticPrediction, TokenAttribution};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use unicode_normalization::UnicodeNormalization;
 use url::Url;
 
@@ -567,6 +569,9 @@ pub static BEHAVIOR_GROUPS: Lazy<Vec<BehaviorGroup>> = Lazy::new(|| {
                 "su co tai khoan", "xac thuc sinh trac",
                 "gia danh shipper", "goi hoi vien", "huy goi hoi vien", "cat dien sau", "no cuoc dien",
                 "phat nguoi", "hoan thue", "cap nhat vneid", "cai dat ung dung vneid", "cai file apk",
+                "account has been suspended", "account is suspended", "account will be locked",
+                "police cybercrime", "verify your account", "bank support", "tax office", "customs notice",
+                "microsoft security warning", "apple id", "paypal account is limited",
             ],
         },
         BehaviorGroup {
@@ -583,7 +588,9 @@ pub static BEHAVIOR_GROUPS: Lazy<Vec<BehaviorGroup>> = Lazy::new(|| {
                 "khong ai them choi voi may", "ca lop tay chay", "tay chay no di", "dung choi voi no",
                 "xoa het lich su tin nhan", "xoa tin nhan di", "chuyen sang telegram",
                 "qua telegram noi chuyen", "tat dinh vi", "rut sim ra", "dung nghe may bo me",
-                "khong duoc bao cong an", "cam ke voi ai",
+                "khong duoc bao cong an", "cam ke voi ai", "dung he lo", "tiet lo cho phu huynh", "im lang giu kin",
+                "keep this secret", "keep this strictly secret", "do not tell your parents",
+                "dont tell your parents", "stay alone in a hotel", "do not speak to anyone",
             ],
         },
         BehaviorGroup {
@@ -595,6 +602,8 @@ pub static BEHAVIOR_GROUPS: Lazy<Vec<BehaviorGroup>> = Lazy::new(|| {
                 "qua han se bi", "truy to ngay", "het han hom nay", "xu ly gap", "truoc 17h",
                 "chuyen lien", "chuyen gap", "lam lien", "lam gap", "het han ngay",
                 "sau 15 phut", "keo muon",
+                "within 15 minutes", "within 30 minutes", "act immediately", "verify immediately",
+                "final warning", "limited time offer", "will be deleted today",
             ],
         },
         BehaviorGroup {
@@ -611,6 +620,10 @@ pub static BEHAVIOR_GROUPS: Lazy<Vec<BehaviorGroup>> = Lazy::new(|| {
                 "nop tien ngay", "hoan tien gap",
                 "tru tu dong hang thang", "chuyen nham tai khoan", "dat don hoan tien",
                 "lam nhiem vu tiktok", "lam nhiem vu shopee", "nap tien mo khoa", "cam ket lai suat", "chuyen gap tien vien phi",
+                "chuyen tien ky quy", "dien mat khau", "dien thong tin the", "nhap thong tin the", "truy cap link nay",
+                "enter your otp", "send your 6-digit otp", "6-digit otp", "bank card details",
+                "wire transfer", "transfer funds", "prepay", "processing fee", "redelivery fee",
+                "credit card number and cvv", "usdt daily", "deposit 50 usdt", "pay clearance tax",
             ],
         },
         BehaviorGroup {
@@ -627,8 +640,11 @@ pub static BEHAVIOR_GROUPS: Lazy<Vec<BehaviorGroup>> = Lazy::new(|| {
                 "cuoc bong da", "xanh chin", "nap rut", "tang cuoc", "hoan tra cuoc", "da ga truc tiep",
                 "da ga thomo", "ban ca doi thuong", "danh bai doi thuong", "cong game doi thuong",
                 "app ca do", "web ca do", "vao keo", "chot keo", "keo thom", "keo chau a",
-                "keo rung", "keo xien", "danh de", "lo de", "soi cau", "tai xiu md5",
+                "keo rung", "keo xien", "danh de", "lo de", "soi cau", "tai xiu md5", "chap nua trai", "xuong xac", "keo goc",
+                "ban lai tai khoan", "muon sim dien thoai", "cho ben minh muon sim",
                 "ban ca", "da ga", "xoc dia", "danh bai", "game bai", "no hu doi thuong", "link tai game",
+                "online casino", "sportsbook", "free bonus bet", "football betting", "fixed match betting",
+                "rent out your unused bank account", "fast cash loan online", "no collateral",
                 "kubet", "8xbet", "jun88", "hi88", "new88", "shbet", "f8bet", "789bet",
                 "fb88", "fun88", "sunwin", "go88", "rikvip",
                 "bet365", "1xbet", "vn88", "w88", "m88", "sbobet", "188bet", "hitclub", "iwin club", "b52 club", "rik88",
@@ -650,6 +666,7 @@ pub static BEHAVIOR_GROUPS: Lazy<Vec<BehaviorGroup>> = Lazy::new(|| {
                 "link full khong che", "khong che hd", "gai goi", "vlxx", "xvideos", "xnxx",
                 "pornhub", "xhamster", "javhd", "javfull", "nhentai", "hentai", "thiendia",
                 "rphang", "heovl", "web doi truy", "an pham doi truy", "xem sex mien phi",
+                "18+ adult videos", "leaked clips", "nude photo packs", "private sexting",
             ],
         },
         BehaviorGroup {
@@ -864,7 +881,23 @@ static COMMERCIAL_GAMBLING_PROMO_RE: Lazy<Regex> = Lazy::new(|| {
 });
 
 static BENIGN_SECURITY_WARNING_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(khong chia se ma otp|tuyet doi khong cung cap|khuyen cao khach hang|khong gui otp cho bat ky ai|canh bao thu doan|canh giac (?:chieu tro|thu doan|bay|lua dao)|tuyet doi khong chuyen tien|khuyen cao nguoi dan|phong tranh bay|nhan biet lua dao|khong lam theo yeu cau chuyen tien)").unwrap()
+    Regex::new(r"(khong chia se ma otp|tuyet doi khong cung cap|khuyen cao khach hang|khong gui otp cho bat ky ai|canh bao thu doan|canh bao chieu lua|canh giac (?:chieu tro|thu doan|bay|lua dao)|tuyet doi khong chuyen tien|khuyen cao nguoi dan|phong tranh bay|nhan biet lua dao|khong lam theo yeu cau chuyen tien|khong lam viec,? khong gui lenh bat|luat an ninh mang nghiem cam|giao duc phap luat ve phong chong|khong bao gio dua the can cuoc|never share your|official security notice)").unwrap()
+});
+
+static BENIGN_FAMILY_SCHOOL_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:(?:bo|ba|me|anh|chi|phu huynh|mom|dad)\s+(?:da|moi|vua|just)?\s*(?:chuyen|ck|dong|nop|gui|transferred|sent).{0,35}(?:hoc phi|tien an|ky tuc xa|bao hiem|tien sach|tuition|books|lunch)|(?:quy lop|lop truong|thu quy|phong tai vu|hoa don hoc phi|bien lai dong hoc phi|class treasurer))").unwrap()
+});
+
+static DIRECT_SCAM_CTA_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:truy cap link|bam link|dien thong tin|dien mat khau|chuyen tien|chuyen khoan|giu kin|im lang|dung he lo|tai file|cai file|xoa ho so|bi dieu tra dong pham|nop phi|gui otp|doc otp)").unwrap()
+});
+
+static SENSITIVE_FAMILY_GUARD_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:otp|mat khau|password|cvv|cccd|http://|https://|\.apk|\.exe)").unwrap()
+});
+
+static FAKE_APK_TEXT_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?:(?:tai|cai|cai dat|file|tep|download|install).{0,32}\.(?:apk|xapk|apkm|exe|msi)\b|ngoai\s+ch\s*play|khong\s+ro\s+nguon\s+goc|outside\s+the\s+play\s+store)").unwrap()
 });
 
 static GROOMING_SECRECY_RE: Lazy<Regex> = Lazy::new(|| {
@@ -876,7 +909,7 @@ static FAKE_SHIPPER_TRANSFER_RE: Lazy<Regex> = Lazy::new(|| {
 });
 
 static FAKE_VNEID_APK_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?:vneid|dinh danh muc 2|can cuoc|dich vu cong|thue dien tu|dien luc).{0,45}(?:link tai|tai apk|file apk|ngoai ch play|cap nhat qua link|cai app|app la)").unwrap()
+    Regex::new(r"(?:vneid|dinh danh muc 2|can cuoc|dich vu cong|thue dien tu|dien luc|bhxh|vssid|etax).{0,55}(?:link tai|tai apk|file apk|tep apk|\.apk|ngoai ch play|cap nhat qua link|cai app|app la)").unwrap()
 });
 
 static FAKE_POLICE_SCAM_RE: Lazy<Regex> = Lazy::new(|| {
@@ -935,6 +968,14 @@ pub struct NavigationGateResult {
     pub signals: Vec<Signal>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LayerBreakdown {
+    pub rules_score: u32,
+    pub url_score: u32,
+    pub ai_score: u32,
+    pub kill_chain_score: u32,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct EvaluateOptions {
     pub url: String,
@@ -942,6 +983,8 @@ pub struct EvaluateOptions {
     pub has_sensitive_form: bool,
     pub disable_semantic: bool,
     pub semantic_only: bool,
+    pub thread_id: Option<String>,
+    pub now_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -956,11 +999,20 @@ pub struct EvaluationResult {
     pub signals: Vec<Signal>,
     pub matched_groups: Vec<String>,
     pub ai_semantic: Option<SemanticPrediction>,
+    pub xai_tokens: Vec<TokenAttribution>,
+    pub kill_chain: Option<KillChainState>,
+    pub layer_breakdown: LayerBreakdown,
+    pub latency_ms: f64,
 }
 
 fn strip_zero_width(s: &str) -> String {
     s.chars()
-        .filter(|&c| !matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}'))
+        .filter(|&c| {
+            !matches!(
+                c,
+                '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{200E}' | '\u{200F}' | '\u{2060}' | '\u{FEFF}' | '\u{00AD}'
+            )
+        })
         .collect()
 }
 
@@ -1248,8 +1300,31 @@ fn detect_vietnamese_spoonerism(raw_text: &str) -> Vec<SpoonerismHit> {
 }
 
 pub fn normalize_homoglyphs(label: &str) -> String {
-    label
-        .to_lowercase()
+    let mut mapped = String::with_capacity(label.len());
+    for ch in label.to_lowercase().chars() {
+        let code = ch as u32;
+        if (0xFF01..=0xFF5E).contains(&code) {
+            if let Some(c) = char::from_u32(code - 0xFEE0) {
+                mapped.push(c);
+                continue;
+            }
+        }
+        let rep = match ch {
+            '\u{0430}' | '\u{03B1}' => 'a',
+            '\u{0435}' | '\u{03B5}' => 'e',
+            '\u{043E}' | '\u{03BF}' => 'o',
+            '\u{0440}' | '\u{03C1}' => 'p',
+            '\u{0441}' => 'c',
+            '\u{0445}' => 'x',
+            '\u{0456}' | '\u{03B9}' => 'i',
+            '\u{04CF}' => 'l',
+            '\u{0455}' => 's',
+            '\u{0443}' => 'y',
+            _ => ch,
+        };
+        mapped.push(rep);
+    }
+    mapped
         .replace('0', "o")
         .replace('1', "i")
         .replace('3', "e")
@@ -1408,7 +1483,65 @@ pub fn is_search_engine_url(raw_url: &str) -> bool {
 }
 
 pub fn analyze_url(raw_url: &str, has_sensitive_form: bool) -> UrlAnalysis {
-    let Some(parsed) = parse_url_candidate(raw_url) else {
+    let trimmed_raw = raw_url.trim();
+    if trimmed_raw.is_empty() {
+        return UrlAnalysis {
+            score: 0,
+            signals: vec![],
+            hostname: String::new(),
+            trusted_brand: None,
+            trusted_ugc: false,
+            is_search_engine: false,
+            is_local: false,
+        };
+    }
+    let low_raw = trimmed_raw.to_lowercase();
+    if low_raw.starts_with("javascript:")
+        || low_raw.starts_with("vbscript:")
+        || low_raw.starts_with("data:text/html")
+    {
+        return UrlAnalysis {
+            score: 75,
+            signals: vec![Signal {
+                id: "dangerous_scheme".to_string(),
+                severity: "high".to_string(),
+                title: "Liên kết dùng giao thức thực thi mã nguy hiểm (javascript: / data:text/html)".to_string(),
+            }],
+            hostname: low_raw.split(':').next().unwrap_or("").to_string(),
+            trusted_brand: None,
+            trusted_ugc: false,
+            is_search_engine: false,
+            is_local: false,
+        };
+    }
+
+    let unwrapped = resolve_target_href(trimmed_raw, "");
+    static RAW_HOST_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?i)^(?:https?://)?(?:[^/@\s]+@)?([^/?#\s:]+)").unwrap());
+    let raw_host_str = RAW_HOST_RE
+        .captures(&unwrapped)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str())
+        .unwrap_or("");
+    let has_non_ascii_host = raw_host_str.chars().any(|c| (c as u32) > 127);
+    let has_raw_punycode = raw_host_str.to_lowercase().contains("xn--");
+
+    let Some(parsed) = parse_url_candidate(&unwrapped) else {
+        if has_raw_punycode || has_non_ascii_host {
+            return UrlAnalysis {
+                score: 58,
+                signals: vec![Signal {
+                    id: "punycode".to_string(),
+                    severity: "high".to_string(),
+                    title: "Tên miền chứa ký tự Punycode (xn--) hoặc chữ cái đồng dạng giả mạo".to_string(),
+                }],
+                hostname: raw_host_str.to_lowercase(),
+                trusted_brand: None,
+                trusted_ugc: false,
+                is_search_engine: false,
+                is_local: false,
+            };
+        }
         return UrlAnalysis {
             score: 0,
             signals: vec![],
@@ -1514,12 +1647,12 @@ pub fn analyze_url(raw_url: &str, has_sensitive_form: bool) -> UrlAnalysis {
         });
     }
 
-    if hostname.contains("xn--") {
-        score += 35;
+    if hostname.contains("xn--") || has_non_ascii_host {
+        score += 58;
         signals.push(Signal {
             id: "punycode".to_string(),
             severity: "high".to_string(),
-            title: "Tên miền chứa ký tự Punycode (xn--) có thể giả mạo chữ cái".to_string(),
+            title: "Tên miền chứa ký tự Punycode (xn--) hoặc chữ cái đồng dạng giả mạo".to_string(),
         });
     }
 
@@ -1567,7 +1700,7 @@ pub fn analyze_url(raw_url: &str, has_sensitive_form: bool) -> UrlAnalysis {
     let full_host_norm_early = normalize_homoglyphs(&hostname);
 
     static GAMBLING_SLUG_1: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(^|[./_-])(ca-?do|ca-?cuoc|nha-?cai|tai-?xiu|no-?hu|xoc-?dia|lo-?de|kubet|8xbet|jun88|hi88|new88|shbet|f8bet|789bet|fb88|fun88|w88|m88|vn88|1xbet|bet365|soccerbetstats|soccerbet|betstats|sportbet|footballbet|sunwin|go88|rikvip|hitclub|bet88|sbobet|188bet|vsbet|okvip|ae888|sv388|qh88|ku11|mu88|mb66|qq88|uu88|soc88|five88|uk88|ta88|da88|debet|sin88|red88|may88|lucky88|bong88|viva88|mibet|zbet|fabet|lode88|sodo66|casino|betting|sportsbook|gambling)([./_-]|$)").unwrap()
+        Regex::new(r"(^|[./_-])(ca-?do|ca-?cuoc|nha-?cai|tai-?xiu|no-?hu|xoc-?dia|lo-?de|(?:kubet|8xbet|jun88|hi88|new88|shbet|f8bet|789bet|fb88|fun88|w88|m88|vn88|1xbet|bet365|sunwin|go88|rikvip|hitclub|bet88|sbobet|188bet|vsbet|okvip|ae888|sv388|qh88|ku11|mu88|mb66|qq88|uu88|soc88|five88|uk88|ta88|da88|debet|sin88|red88|may88|lucky88|bong88|viva88|mibet|zbet|fabet|lode88|sodo66)(?:\d{1,4}|vip|pro)?|soccerbetstats|soccerbet|betstats|sportbet|footballbet|casino|betting|sportsbook|gambling)([./_-]|$)").unwrap()
     });
     static GAMBLING_SLUG_2: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"(cadobongda|cacuocbongda|cacuocthethao|soikeo|keonhacai|nhacaiuytin|taixiu|xocdia|nohu|gamebai|danhbai|lodeonline|cado\d+|cuoc\d+)").unwrap()
@@ -1596,7 +1729,10 @@ pub fn analyze_url(raw_url: &str, has_sensitive_form: bool) -> UrlAnalysis {
         Regex::new(r"(?:dichvucong|vneid|bocongan|chinhphu|baohiemxahoi|thuedientu|tongcucthue|moet)[.-](?:gov|edu|vn|portal|login|app|verify|xacminh|capnhat)").unwrap()
     });
     static FAKE_APK_RE: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r"(?i)(vneid|dichvucong|thuedientu|baohiemxahoi|bocongan|vietcombank|bidv|mbbank).{0,25}\.apk$").unwrap()
+        Regex::new(r"(?i)(vneid|dichvucong|thuedientu|baohiemxahoi|bocongan|vietcombank|bidv|mbbank|etax|vssid|evn|tax).{0,25}\.(?:apk|xapk|apkm|exe|msi)$").unwrap()
+    });
+    static UNTRUSTED_INSTALLER_RE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"(?i)\.(?:apk|xapk|apkm|exe|msi|scr|bat|cmd|vbs|ps1|lnk)(?:$|[?#])").unwrap()
     });
 
     let has_gambling_slug =
@@ -1666,11 +1802,23 @@ pub fn analyze_url(raw_url: &str, has_sensitive_form: bool) -> UrlAnalysis {
         && !hostname.ends_with("play.google.com")
         && FAKE_APK_RE.is_match(&decoded_path)
     {
-        score += 55;
+        score += 65;
         signals.push(Signal {
             id: "fake_official_apk".to_string(),
             severity: "high".to_string(),
-            title: "Nghi vấn giả mạo ứng dụng chính thức để dụ tải tệp cài đặt .apk độc hại"
+            title: "Nghi vấn giả mạo ứng dụng chính thức để dụ tải tệp cài đặt .apk/.exe độc hại"
+                .to_string(),
+        });
+    } else if !is_edu_or_gov
+        && !hostname.ends_with("play.google.com")
+        && !hostname.ends_with("github.com")
+        && UNTRUSTED_INSTALLER_RE.is_match(parsed.path())
+    {
+        score += 56;
+        signals.push(Signal {
+            id: "untrusted_installer_url".to_string(),
+            severity: "high".to_string(),
+            title: "Liên kết trỏ trực tiếp tới tệp cài đặt (.apk / .exe) từ tên miền chưa kiểm chứng"
                 .to_string(),
         });
     }
@@ -1829,39 +1977,56 @@ pub fn check_mismatched_anchor(visible_text: &str, href_url: &str) -> Option<Str
 }
 
 pub fn resolve_target_href(raw_href: &str, context_text: &str) -> String {
-    let Ok(u) = Url::parse(raw_href) else {
-        return raw_href.to_string();
-    };
-    for (k, v) in u.query_pairs() {
-        if matches!(k.as_ref(), "q" | "url" | "u" | "redirect") {
-            let low = v.to_lowercase();
-            if low.starts_with("http://") || low.starts_with("https://") {
-                return v.into_owned();
+    let mut current = raw_href.trim().to_string();
+    for _ in 0..3 {
+        let Ok(u) = Url::parse(&current) else {
+            break;
+        };
+        let mut advanced = false;
+        for (k, v) in u.query_pairs() {
+            if matches!(k.as_ref(), "q" | "url" | "u" | "redirect" | "target") {
+                let decoded = safe_decode_url(v.as_ref()).trim().to_string();
+                let low = decoded.to_lowercase();
+                if (low.starts_with("http://") || low.starts_with("https://")) && decoded != current
+                {
+                    current = decoded;
+                    advanced = true;
+                    break;
+                }
             }
         }
-    }
-    let host = u.host_str().unwrap_or("");
-    let path = u.path();
-    if (host.ends_with("coccoc.com") && path.contains("/goto"))
-        || (host.contains("google.") && (path == "/url" || path.contains("/goto")))
-    {
-        if let Some(m) = URL_IN_TEXT_RE.find(context_text) {
-            return m.as_str().to_string();
+        if advanced {
+            continue;
         }
-        static HOST_IN_CTX: Lazy<Regex> =
-            Lazy::new(|| Regex::new(r"(?i)\b([a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,10}))\b").unwrap());
-        if let Some(cap) = HOST_IN_CTX.captures(context_text) {
-            let h = cap.get(1).map(|m| m.as_str()).unwrap_or("");
-            let tld = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_lowercase();
-            if VALID_TLDS.contains(tld.as_str())
-                && !h.ends_with("coccoc.com")
-                && !h.ends_with("google.com")
-            {
-                return format!("https://{h}");
+        let host = u.host_str().unwrap_or("");
+        let path = u.path();
+        if (host.ends_with("coccoc.com") && path.contains("/goto"))
+            || (host.contains("google.") && (path == "/url" || path.contains("/goto")))
+        {
+            if let Some(m) = URL_IN_TEXT_RE.find(context_text) {
+                if m.as_str() != current {
+                    current = m.as_str().to_string();
+                    continue;
+                }
+            }
+            static HOST_IN_CTX: Lazy<Regex> = Lazy::new(|| {
+                Regex::new(r"(?i)\b([a-z0-9-]+(?:\.[a-z0-9-]+)*\.([a-z]{2,10}))\b").unwrap()
+            });
+            if let Some(cap) = HOST_IN_CTX.captures(context_text) {
+                let h = cap.get(1).map(|m| m.as_str()).unwrap_or("");
+                let tld = cap.get(2).map(|m| m.as_str()).unwrap_or("").to_lowercase();
+                if VALID_TLDS.contains(tld.as_str())
+                    && !h.ends_with("coccoc.com")
+                    && !h.ends_with("google.com")
+                {
+                    current = format!("https://{h}");
+                    continue;
+                }
             }
         }
+        break;
     }
-    raw_href.to_string()
+    current
 }
 
 pub fn analyze_link(text: &str, href: &str, context_text: &str) -> LinkAnalysis {
@@ -2094,9 +2259,14 @@ fn is_likely_proper_name(raw: &str) -> bool {
 
 struct TextAnalysis {
     score: u32,
+    rules_score: u32,
+    ai_score: u32,
+    embedded_url_score: u32,
     matched_groups: Vec<String>,
     signals: Vec<Signal>,
     ai_semantic: Option<SemanticPrediction>,
+    xai_tokens: Vec<TokenAttribution>,
+    is_benign_context: bool,
 }
 
 fn contains_word_phrase(haystack: &str, pat: &str) -> bool {
@@ -2161,21 +2331,21 @@ fn compute_sem_pts(
             return 0;
         }
         let ok_tokens = pred.token_hits >= 3
-            || (has_short_semantic_evidence && pred.token_hits >= 2 && pred.confidence >= 0.68 && rp >= 0.75);
+            || (has_short_semantic_evidence && pred.token_hits >= 2 && pred.confidence >= 0.65 && rp >= 0.72);
         if !ok_tokens || folded_len < 5 {
             return 0;
         }
-        if pred.confidence >= 0.85 && rp >= 0.9 {
+        if pred.confidence >= 0.84 && rp >= 0.88 {
             return 62;
         }
-        if (!is_very_short && pred.confidence >= 0.77 && rp >= 0.83)
-            || (is_very_short && pred.confidence >= 0.85 && rp >= 0.87)
-            || (has_short_semantic_evidence && pred.confidence >= 0.68 && rp >= 0.75)
-            || (!is_very_short && pred.confidence >= 0.60 && rp >= 0.78 && pred.token_hits >= 12)
+        if (!is_very_short && pred.confidence >= 0.74 && rp >= 0.80)
+            || (is_very_short && pred.confidence >= 0.82 && rp >= 0.85)
+            || (has_short_semantic_evidence && pred.confidence >= 0.65 && rp >= 0.72)
+            || (!is_very_short && pred.confidence >= 0.58 && rp >= 0.75 && pred.token_hits >= 12)
         {
             return 42;
         }
-        if !is_very_short && pred.confidence >= 0.65 && rp >= 0.78 {
+        if !is_very_short && pred.confidence >= 0.60 && rp >= 0.74 {
             return 22;
         }
         return 0;
@@ -2184,18 +2354,30 @@ fn compute_sem_pts(
     if !allow_ai_only || pred.token_hits < min_hits {
         return 0;
     }
-    if pred.confidence >= 0.72 || (pred.confidence >= 0.64 && rp >= 0.8) || rp >= 0.92 {
-        return 36;
+    if pred.confidence >= 0.76 && rp >= 0.82 {
+        return 48;
     }
-    if (matched_groups_len > 0 && pred.confidence >= 0.57)
-        || (matched_groups_len == 0
-            && pred.token_hits >= 15
-            && pred.confidence >= 0.5
-            && rp >= 0.65)
-    {
-        return 30;
+    if (pred.confidence >= 0.52 && rp >= 0.58) || rp >= 0.66 {
+        return 34;
+    }
+    if matched_groups_len > 0 && rp >= 0.50 {
+        return 24;
     }
     0
+}
+
+fn empty_text_analysis(is_benign_context: bool) -> TextAnalysis {
+    TextAnalysis {
+        score: 0,
+        rules_score: 0,
+        ai_score: 0,
+        embedded_url_score: 0,
+        matched_groups: vec![],
+        signals: vec![],
+        ai_semantic: None,
+        xai_tokens: vec![],
+        is_benign_context,
+    }
 }
 
 fn analyze_text(
@@ -2203,6 +2385,8 @@ fn analyze_text(
     semantic_model: Option<&SemanticModel>,
     disable_semantic: bool,
     semantic_only: bool,
+    is_web_page: bool,
+    has_url_risk: bool,
 ) -> TextAnalysis {
     let lower_raw = strip_zero_width(raw_text).to_lowercase();
     let deobf_raw = deobfuscate_chat_text(raw_text);
@@ -2218,12 +2402,7 @@ fn analyze_text(
         || CHAT_UI_CHROME_RE.is_match(&folded)
         || CHAT_SYSTEM_EVENT_RE.is_match(&folded)
     {
-        return TextAnalysis {
-            score: 0,
-            matched_groups: vec![],
-            signals: vec![],
-            ai_semantic: None,
-        };
+        return empty_text_analysis(false);
     }
 
     let sem_clean_raw = if semantic_only {
@@ -2245,12 +2424,7 @@ fn analyze_text(
         deobf_folded.clone()
     };
     if semantic_only && folded_clean.is_empty() && deobf_clean.is_empty() {
-        return TextAnalysis {
-            score: 0,
-            matched_groups: vec![],
-            signals: vec![],
-            ai_semantic: None,
-        };
+        return empty_text_analysis(false);
     }
 
     let mut raw_groups: Vec<String> = Vec::new();
@@ -2383,6 +2557,12 @@ fn analyze_text(
             &*FAKE_VNEID_APK_RE,
         ),
         (
+            "fake_apk_text",
+            58u32,
+            "Dấu hiệu dụ tải/cài tệp cài đặt (.apk / .exe) ngoài cửa hàng ứng dụng chính thức",
+            &*FAKE_APK_TEXT_RE,
+        ),
+        (
             "fake_police_scam",
             62u32,
             "Dấu hiệu mạo danh công an / viện kiểm sát đe dọa rửa tiền hoặc ép chứng minh tài chính",
@@ -2457,9 +2637,23 @@ fn analyze_text(
     }
 
     let has_commercial_promo = COMMERCIAL_GAMBLING_PROMO_RE.is_match(&folded);
-    let is_legal_news_context = LEGAL_OR_NEWS_SAFE_RE.is_match(&folded) && !has_commercial_promo;
+    let has_direct_scam_cta = DIRECT_SCAM_CTA_RE.is_match(&folded);
+    let is_legal_news_context =
+        LEGAL_OR_NEWS_SAFE_RE.is_match(&folded) && !has_commercial_promo && !has_direct_scam_cta;
     let is_benign_security_warning =
         BENIGN_SECURITY_WARNING_RE.is_match(&folded) && !has_commercial_promo;
+    let is_benign_family_school = BENIGN_FAMILY_SCHOOL_RE.is_match(&folded)
+        && !has_commercial_promo
+        && !matched_groups.iter().any(|g| {
+            matches!(
+                g.as_str(),
+                "isolation" | "gambling_illegal" | "adult_nsfw" | "harassment_threat"
+            )
+        })
+        && !signals
+            .iter()
+            .any(|s| s.id == "fake_vneid_apk" || s.id == "fake_apk_text")
+        && !SENSITIVE_FAMILY_GUARD_RE.is_match(&folded);
 
     let single = if matched_groups.len() == 1 {
         Some(matched_groups[0].as_str())
@@ -2467,10 +2661,14 @@ fn analyze_text(
         None
     };
 
-    let is_enforcement_news = matches!(
-        single,
-        Some("gambling_illegal" | "illegal_contraband" | "illegal_black_credit")
-    ) && is_legal_news_context;
+    let is_enforcement_news = !matched_groups.is_empty()
+        && matched_groups.iter().all(|g| {
+            matches!(
+                g.as_str(),
+                "gambling_illegal" | "illegal_contraband" | "illegal_black_credit" | "impersonation"
+            )
+        })
+        && is_legal_news_context;
     let is_adult_education = single == Some("adult_nsfw")
         && (ADULT_SAFE_EDU_RE.is_match(&folded) || is_legal_news_context);
     let is_safe_awareness = matches!(
@@ -2483,7 +2681,7 @@ fn analyze_text(
         && matched_groups.iter().all(|g| {
             matches!(
                 g.as_str(),
-                "credential_or_money" | "impersonation" | "isolation"
+                "credential_or_money" | "impersonation" | "isolation" | "gambling_illegal"
             )
         });
 
@@ -2491,14 +2689,13 @@ fn analyze_text(
         || is_adult_education
         || is_safe_awareness
         || is_benign_advisories
+        || is_benign_family_school
     {
-        return TextAnalysis {
-            score: 0,
-            matched_groups: vec![],
-            signals: vec![],
-            ai_semantic: None,
-        };
+        return empty_text_analysis(true);
     }
+
+    let rules_score = score;
+    let mut ai_score = 0u32;
 
     let has_short_semantic_evidence = !matched_groups.is_empty()
         || !raw_groups.is_empty()
@@ -2589,7 +2786,21 @@ fn analyze_text(
 
                 let suppress_legal = is_legal_news_context
                     && (pred.label == "gambling_illegal" || pred.label == "scam");
-                let sem_pts = compute_sem_pts(
+                let has_high_sev_group = matched_groups.iter().any(|g| {
+                    matches!(
+                        g.as_str(),
+                        "isolation"
+                            | "gambling_illegal"
+                            | "adult_nsfw"
+                            | "harassment_threat"
+                            | "misinfo_fake_news"
+                            | "illegal_contraband"
+                            | "illegal_black_credit"
+                    )
+                });
+                let clamp_clean_web_ai =
+                    is_web_page && !has_url_risk && !has_high_sev_group && matched_groups.len() <= 1;
+                let mut sem_pts = compute_sem_pts(
                     &pred,
                     semantic_only,
                     sem_word_count,
@@ -2599,29 +2810,13 @@ fn analyze_text(
                     allow_ai_only,
                     is_legal_news_context,
                 );
-                if semantic_only {
-                    if !suppress_legal && sem_pts > 0 {
-                        score += sem_pts;
-                        if sem_pts >= 30 {
-                            let label_vi = if pred.label == "gambling_illegal" {
-                                "Cá độ / Vi phạm pháp luật"
-                            } else {
-                                "Lừa đảo / Thao túng tâm lý"
-                            };
-                            let shown_pct = (pred.confidence * 100.0).round() as u32;
-                            signals.push(Signal {
-                                id: "ai_semantic".to_string(),
-                                severity: if sem_pts >= 55 { "high" } else { "medium" }.to_string(),
-                                title: format!(
-                                    "AI ngữ nghĩa (Tầng 1B · BGE-M3) dự đoán {shown_pct}% thuộc nhóm {label_vi}"
-                                ),
-                            });
-                        }
-                    }
-                } else {
-                    let min_hits = if matched_groups.is_empty() { 5 } else { 3 };
-                    if allow_ai_only && !suppress_legal && pred.token_hits >= min_hits && sem_pts > 0 {
-                        score += sem_pts;
+                if clamp_clean_web_ai && sem_pts > 0 {
+                    sem_pts = sem_pts.min(7);
+                }
+                if !suppress_legal && sem_pts > 0 {
+                    ai_score = sem_pts;
+                    score += sem_pts;
+                    if !semantic_only || sem_pts >= 30 {
                         let label_vi = if pred.label == "gambling_illegal" {
                             "Cá độ / Vi phạm pháp luật"
                         } else {
@@ -2630,9 +2825,9 @@ fn analyze_text(
                         let shown_pct = (pred.confidence * 100.0).round() as u32;
                         signals.push(Signal {
                             id: "ai_semantic".to_string(),
-                            severity: if sem_pts >= 36 { "high" } else { "medium" }.to_string(),
+                            severity: if sem_pts >= 42 { "high" } else { "medium" }.to_string(),
                             title: format!(
-                                "AI ngữ nghĩa (BGE-M3 cục bộ) dự đoán {shown_pct}% thuộc nhóm {label_vi}"
+                                "AI ngữ nghĩa (Tầng 1B · LCS2 BGE-M3) dự đoán {shown_pct}% thuộc nhóm {label_vi}"
                             ),
                         });
                     }
@@ -2651,12 +2846,21 @@ fn analyze_text(
         signals.extend(res.signals);
     }
     score += embedded_url_max;
+    let xai_tokens = ai_semantic
+        .as_ref()
+        .map(|s| s.top_tokens.clone())
+        .unwrap_or_default();
 
     TextAnalysis {
         score,
+        rules_score,
+        ai_score,
+        embedded_url_score: embedded_url_max,
         matched_groups,
         signals,
         ai_semantic,
+        xai_tokens,
+        is_benign_context: false,
     }
 }
 
@@ -2706,7 +2910,62 @@ static OFFICIAL_PAGE_CLAIM_RULES: Lazy<Vec<OfficialClaimRule>> = Lazy::new(|| {
     ]
 });
 
+fn extract_kill_chain_stages(
+    text_res: &TextAnalysis,
+    url_res: &UrlAnalysis,
+    raw_text: &str,
+) -> Vec<String> {
+    let mut stages = Vec::new();
+    let has_grp = |g: &str| text_res.matched_groups.iter().any(|x| x == g);
+    let has_sig = |id: &str| {
+        url_res.signals.iter().any(|s| s.id == id) || text_res.signals.iter().any(|s| s.id == id)
+    };
+    if has_grp("impersonation")
+        || has_sig("fake_police_scam")
+        || has_sig("fake_shipper_transfer")
+        || has_sig("official_site_impersonation")
+    {
+        stages.push("LURE_IMPERSONATION".to_string());
+    }
+    if has_grp("isolation") || has_sig("grooming_secrecy") {
+        stages.push("ISOLATION_SECRECY".to_string());
+    }
+    if has_grp("urgency") {
+        stages.push("URGENCY_FEAR".to_string());
+    }
+    if has_grp("credential_or_money")
+        || has_sig("fake_vneid_apk")
+        || has_sig("fake_apk_text")
+        || has_sig("fake_official_apk")
+        || has_sig("untrusted_installer_url")
+        || has_sig("fake_prize_transfer")
+    {
+        stages.push("MONEY_OTP_APK".to_string());
+    }
+    if has_grp("gambling_illegal") || has_sig("gambling_url") || has_sig("fake_deposit_bonus") {
+        stages.push("GAMBLING_FUNNEL".to_string());
+    }
+    let has_embedded_url = URL_IN_TEXT_RE.is_match(raw_text);
+    if (url_res.score > 0
+        || text_res.embedded_url_score > 0
+        || (has_embedded_url && !text_res.matched_groups.is_empty()))
+        && !(url_res.trusted_brand.is_some() && !url_res.trusted_ugc)
+    {
+        stages.push("EXTERNAL_LINK".to_string());
+    }
+    stages
+}
+
 pub fn evaluate(opts: &EvaluateOptions, semantic_model: Option<&SemanticModel>) -> EvaluationResult {
+    evaluate_with_kill_chain(opts, semantic_model, None)
+}
+
+pub fn evaluate_with_kill_chain(
+    opts: &EvaluateOptions,
+    semantic_model: Option<&SemanticModel>,
+    kill_chain_tracker: Option<&mut KillChainTracker>,
+) -> EvaluationResult {
+    let t0 = Instant::now();
     let url_res = if !opts.url.is_empty() {
         analyze_url(&opts.url, opts.has_sensitive_form)
     } else {
@@ -2722,6 +2981,7 @@ pub fn evaluate(opts: &EvaluateOptions, semantic_model: Option<&SemanticModel>) 
     };
 
     if url_res.trusted_brand.is_some() && !url_res.trusted_ugc {
+        let elapsed = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
         return EvaluationResult {
             score: 0,
             level: "safe".to_string(),
@@ -2733,18 +2993,25 @@ pub fn evaluate(opts: &EvaluateOptions, semantic_model: Option<&SemanticModel>) 
             signals: vec![],
             matched_groups: vec![],
             ai_semantic: None,
+            xai_tokens: vec![],
+            kill_chain: None,
+            layer_breakdown: LayerBreakdown::default(),
+            latency_ms: elapsed,
         };
     }
 
+    let is_web_page = !opts.url.is_empty() && !url_res.trusted_ugc && !opts.semantic_only;
     let text_res = analyze_text(
         &opts.text,
         semantic_model,
         opts.disable_semantic,
         opts.semantic_only,
+        is_web_page,
+        url_res.score > 0,
     );
     let mut total_score = url_res.score + text_res.score;
     let mut signals = url_res.signals.clone();
-    signals.extend(text_res.signals);
+    signals.extend(text_res.signals.clone());
     let folded_page_eval = fold_vietnamese(&opts.text);
 
     if folded_page_eval.len() >= 40
@@ -2790,6 +3057,33 @@ pub fn evaluate(opts: &EvaluateOptions, semantic_model: Option<&SemanticModel>) 
         }
     }
 
+    let mut kill_chain = None;
+    let mut kill_chain_score = 0u32;
+    if let (Some(tid), Some(tracker)) = (opts.thread_id.as_deref(), kill_chain_tracker) {
+        if !tid.is_empty() && !text_res.is_benign_context {
+            let stages = extract_kill_chain_stages(&text_res, &url_res, &opts.text);
+            if !stages.is_empty() {
+                let now_ms = opts.now_ms.unwrap_or_else(|| {
+                    SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0)
+                });
+                let kc = tracker.record_and_compute(tid, stages, now_ms);
+                if kc.active && kc.escalation_bonus > 0 {
+                    kill_chain_score = kc.escalation_bonus;
+                    total_score += kill_chain_score;
+                    signals.push(Signal {
+                        id: "kill_chain_escalation".to_string(),
+                        severity: "high".to_string(),
+                        title: kc.summary.clone(),
+                    });
+                }
+                kill_chain = Some(kc);
+            }
+        }
+    }
+
     total_score = total_score.min(100);
 
     let (level, level_label) = if total_score >= 55 {
@@ -2812,16 +3106,21 @@ pub fn evaluate(opts: &EvaluateOptions, semantic_model: Option<&SemanticModel>) 
         } else if has_grp("misinfo_fake_news") {
             "Nguy hiểm cao — Tin giả / Bài viết thất thiệt"
         } else if has_sig(&[
+            "dangerous_scheme",
             "fake_official_gov",
             "fake_official_apk",
+            "untrusted_installer_url",
+            "fake_vneid_apk",
+            "fake_apk_text",
             "official_site_impersonation",
             "lookalike_domain",
             "userinfo_spoof",
+            "punycode",
         ]) {
             "Nguy hiểm cao — Giả mạo trang chính thức"
         } else if has_grp("gambling_illegal") || has_sig(&["gambling_url"]) || sem_gambling {
             "Nguy hiểm cao — Cá độ / Vi phạm pháp luật"
-        } else if has_grp("isolation") {
+        } else if has_grp("isolation") || has_sig(&["kill_chain_escalation"]) {
             "Nguy hiểm cao — Cô lập / Thao túng tâm lý"
         } else {
             "Nguy hiểm cao — Nghi lừa đảo"
@@ -2836,6 +3135,7 @@ pub fn evaluate(opts: &EvaluateOptions, semantic_model: Option<&SemanticModel>) 
         ("safe".to_string(), "An toàn".to_string())
     };
 
+    let elapsed = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
     EvaluationResult {
         score: total_score,
         level,
@@ -2847,6 +3147,15 @@ pub fn evaluate(opts: &EvaluateOptions, semantic_model: Option<&SemanticModel>) 
         signals,
         matched_groups: text_res.matched_groups,
         ai_semantic: text_res.ai_semantic,
+        xai_tokens: text_res.xai_tokens,
+        kill_chain,
+        layer_breakdown: LayerBreakdown {
+            rules_score: text_res.rules_score,
+            url_score: url_res.score + text_res.embedded_url_score,
+            ai_score: text_res.ai_score,
+            kill_chain_score,
+        },
+        latency_ms: elapsed,
     }
 }
 

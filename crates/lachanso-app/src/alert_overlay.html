@@ -189,6 +189,41 @@
       .card.is-medium .btn--accent, .card.is-light.is-medium .btn--accent {
         background: #d97706;
       }
+      .card__xai {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 0 0 6px;
+      }
+      .xai-tag {
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 700;
+        background: rgba(59, 130, 246, 0.22);
+        color: #bfdbfe;
+        border: 1px solid rgba(147, 197, 253, 0.35);
+      }
+      .card.is-light .xai-tag {
+        background: #eff6ff;
+        color: #1e3a5f;
+        border-color: #bfdbfe;
+      }
+      .card__kc {
+        margin: 0 0 6px;
+        padding: 4px 7px;
+        border-radius: 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        background: rgba(239, 68, 68, 0.18);
+        border: 1px solid rgba(248, 113, 113, 0.4);
+        color: #fecaca;
+      }
+      .card.is-light .card__kc {
+        background: #fef2f2;
+        border-color: #fecaca;
+        color: #991b1b;
+      }
     </style>
   </head>
   <body>
@@ -204,6 +239,8 @@
           <span id="card-score" class="card__badge">0/100</span>
         </div>
         <div id="card-snippet" class="card__snippet" hidden></div>
+        <div id="card-kc" class="card__kc" hidden></div>
+        <div id="card-xai" class="card__xai" hidden></div>
         <ul id="card-reasons" class="card__list"></ul>
         <div class="card__advice">
           <strong>Không gửi OTP / tiền.</strong> Xác minh: Người thân / GVCN · <strong>113</strong> / <strong>111</strong>
@@ -277,6 +314,30 @@
             snipEl.title = a.snippet;
           } else {
             snipEl.hidden = true;
+          }
+
+          var kcEl = document.getElementById('card-kc');
+          var kc = a.kill_chain;
+          if (kc && Array.isArray(kc.stage_labels) && kc.stage_labels.length >= 2 && (kc.escalation_bonus || 0) >= 20) {
+            kcEl.hidden = false;
+            kcEl.textContent = '⛓ ' + kc.stage_labels.join(' → ') + ' (+' + kc.escalation_bonus + ')';
+          } else {
+            kcEl.hidden = true;
+          }
+
+          var xaiEl = document.getElementById('card-xai');
+          xaiEl.innerHTML = '';
+          var xai = Array.isArray(a.xai_tokens) ? a.xai_tokens.slice(0, 4) : [];
+          if (xai.length > 0) {
+            xaiEl.hidden = false;
+            xai.forEach(function (t) {
+              var sp = document.createElement('span');
+              sp.className = 'xai-tag';
+              sp.textContent = (t.token || '') + ' ' + Math.round((t.score || 0) * 100) + '%';
+              xaiEl.appendChild(sp);
+            });
+          } else {
+            xaiEl.hidden = true;
           }
 
           var ul = document.getElementById('card-reasons');

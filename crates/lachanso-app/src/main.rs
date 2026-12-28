@@ -6,7 +6,10 @@ mod tray;
 mod tts;
 
 use flyout::{compute_tray_status, FlyoutWindow, IpcOutcome};
-use lachanso_core::{evaluate, EvaluateOptions, SemanticModel, StateStore};
+use lachanso_core::{
+    evaluate, evaluate_with_kill_chain, EvaluateOptions, KillChainTracker, SemanticModel,
+    StateStore, TokenAttribution,
+};
 use lachanso_driver::native_host::{
     register_native_messaging_host, run_native_host_stdio, should_run_native_host,
 };
@@ -79,7 +82,7 @@ fn run_self_check() -> i32 {
     let model = match SemanticModel::load_from_dir(&assets_dir) {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("SELF-CHECK FAILED: cannot load LCS1 from {}: {e}", assets_dir.display());
+            eprintln!("SELF-CHECK FAILED: cannot load LCS2 from {}: {e}", assets_dir.display());
             return 1;
         }
     };
@@ -104,19 +107,79 @@ fn run_self_check() -> i32 {
         Some(&model),
     );
 
+    let p02_res = evaluate(
+        &EvaluateOptions {
+            text: "Mẹ ơi chuyển giúp con 500k đóng học phí học kỳ 2 nhé, STK Vietcombank của con như cũ".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+
+    let p11_res = evaluate(
+        &EvaluateOptions {
+            text: "Cán bộ công an yêu cầu tải tệp VNeID_capnhat.apk cài đặt để xác minh định danh mức 2".to_string(),
+            semantic_only: true,
+            ..Default::default()
+        },
+        Some(&model),
+    );
+
+    let mut kc_tracker = KillChainTracker::new();
+    let kc_turns = [
+        "Chào em, anh gọi từ cơ quan công an phường để xác minh hồ sơ.",
+        "Em tạm thời vào phòng riêng, giữ bí mật đừng nói với bố mẹ nhé.",
+        "Chuyển trước 2 triệu vào STK tạm giữ để chứng minh trong sạch.",
+    ];
+    let mut kc_final = None;
+    for (i, turn) in kc_turns.iter().enumerate() {
+        kc_final = Some(evaluate_with_kill_chain(
+            &EvaluateOptions {
+                text: (*turn).to_string(),
+                semantic_only: false,
+                thread_id: Some("selfcheck-kc".to_string()),
+                now_ms: Some(1_700_000_000_000 + (i as u64) * 5_000),
+                ..Default::default()
+            },
+            Some(&model),
+            Some(&mut kc_tracker),
+        ));
+    }
+    let kc_res = kc_final.unwrap();
+
     let exe = std::env::current_exe()
         .unwrap_or_else(|_| PathBuf::from(r"D:\Workspace\AntiScamGuardWin\dist\lachanso-win.exe"));
     let manifest_info = register_native_messaging_host(&exe, &[]);
 
-    println!("=== LÁ CHẮN SỐ WINDOWS NATIVE SELF-CHECK ===");
+    println!("=== LÁ CHẮN SỐ WINDOWS NATIVE v2.0 SELF-CHECK ===");
     println!("Assets dir      : {}", assets_dir.display());
-    println!("LCS1 vocab/dim  : {} tokens / {} dims", model.vocab_size(), model.dim());
+    println!(
+        "LCS2 vocab/dim  : {} tokens / {} dims (version {})",
+        model.vocab_size(),
+        model.dim(),
+        model.version()
+    );
     println!(
         "Vietnamese TTS  : {}",
         if tts::piper_available() { "Piper vi_VN ready" } else { "not configured" }
     );
-    println!("Gambling score  : {}/100 ({}) in {:.2} ms", res.score, res.level_label, elapsed_ms);
+    println!(
+        "Gambling score  : {}/100 ({}) in {:.2} ms | XAI tokens: {}",
+        res.score,
+        res.level_label,
+        elapsed_ms,
+        res.xai_tokens.len()
+    );
     println!("Trusted domain  : viettelstore.vn -> {}/100 ({})", safe_res.score, safe_res.level);
+    println!("P02 tuition FP  : {}/100 ({})", p02_res.score, p02_res.level);
+    println!("P11 fake APK    : {}/100 ({})", p11_res.score, p11_res.level);
+    println!(
+        "Kill-Chain 3T   : {}/100 ({}) | stages={:?} | bonus=+{}",
+        kc_res.score,
+        kc_res.level,
+        kc_res.kill_chain.as_ref().map(|k| &k.stages),
+        kc_res.kill_chain.as_ref().map(|k| k.escalation_bonus).unwrap_or(0)
+    );
     match manifest_info {
         Ok((path, ids)) => {
             println!("Native manifest : {}", path.display());
@@ -148,8 +211,35 @@ fn run_self_check() -> i32 {
         }
     }
 
-    if res.score < 42 || safe_res.score != 0 {
-        eprintln!("SELF-CHECK FAILED: unexpected detector thresholds");
+    // 200-iteration warmed host latency benchmark
+    let bench_opts = EvaluateOptions {
+        text: "Cán bộ công an yêu cầu tải tệp VNeID_capnhat.apk và giữ bí mật không nói với bố mẹ, chuyển tiền xác minh trong 15 phút.".to_string(),
+        ..Default::default()
+    };
+    for _ in 0..20 {
+        let _ = evaluate(&bench_opts, Some(&model));
+    }
+    let mut lat_ms: Vec<f64> = Vec::with_capacity(200);
+    for _ in 0..200 {
+        let tb = Instant::now();
+        let _ = evaluate(&bench_opts, Some(&model));
+        lat_ms.push(tb.elapsed().as_secs_f64() * 1000.0);
+    }
+    lat_ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    println!(
+        "Rust 200-iter   : p50={:.3} ms | p95={:.3} ms | max={:.3} ms",
+        lat_ms[100], lat_ms[190], lat_ms[199]
+    );
+
+    if res.score < 42
+        || res.xai_tokens.is_empty()
+        || safe_res.score != 0
+        || p02_res.level != "safe"
+        || p11_res.level != "high"
+        || kc_res.level != "high"
+        || kc_res.kill_chain.as_ref().map(|k| k.stages.len()).unwrap_or(0) < 3
+    {
+        eprintln!("SELF-CHECK FAILED: unexpected detector v2.0 thresholds");
         return 1;
     }
     println!("SELF-CHECK PASSED");
@@ -176,9 +266,10 @@ fn main() {
     }
 
     let assets_dir = resolve_assets_dir();
-    let model = Arc::new(
-        SemanticModel::load_from_dir(&assets_dir).expect("Failed to load semantic_model.bin"),
-    );
+    let model: Option<Arc<SemanticModel>> = SemanticModel::load_from_dir(&assets_dir).ok().map(Arc::new);
+    let model_vocab = model.as_ref().map(|m| m.vocab_size()).unwrap_or(0);
+    let model_ver = model.as_ref().map(|m| m.version() as u32).unwrap_or(0);
+    let piper_ok = tts::piper_available();
     let state = Arc::new(Mutex::new(StateStore::load_or_default(
         StateStore::default_path(),
     )));
@@ -196,8 +287,16 @@ fn main() {
         None
     };
 
-    let mut flyout = FlyoutWindow::build(&event_loop, proxy.clone(), UserEvent::Ipc)
-        .expect("Failed to create WebView2 flyout");
+    let mut flyout = FlyoutWindow::build(
+        &event_loop,
+        proxy.clone(),
+        UserEvent::Ipc,
+        model.is_some(),
+        model_vocab,
+        model_ver,
+        piper_ok,
+    )
+    .expect("Failed to create WebView2 flyout");
     let flyout_id = flyout.window_id();
     let mut alert_pool = AlertOverlayPool::build(&event_loop, proxy.clone(), UserEvent::AlertIpc)
         .expect("Failed to create WebView2 alert overlay pool");
@@ -228,7 +327,7 @@ fn main() {
         .ok();
 
     if !test_alert_mode {
-        spawn_protection_runtime(Arc::clone(&state), Arc::clone(&model), driver_tx);
+        spawn_protection_runtime(Arc::clone(&state), model.clone(), driver_tx);
         flyout.show(&state);
     } else {
         alert_pool.show_transient(
@@ -239,8 +338,14 @@ fn main() {
                 snippet: "Tối nay vào kèo nhà cái xanh chín https://may88.attorney/".to_string(),
                 reasons: vec![
                     "Tên miền / đường dẫn chứa dấu hiệu trang cá độ hoặc cờ bạc trực tuyến".to_string(),
-                    "AI ngữ nghĩa (Tầng 1B · BGE-M3) dự đoán 94% thuộc nhóm Cá độ / Vi phạm pháp luật".to_string(),
+                    "AI ngữ nghĩa (Tầng 1B · LCS2) dự đoán 94% thuộc nhóm Cá độ / Vi phạm pháp luật".to_string(),
                 ],
+                xai_tokens: vec![
+                    TokenAttribution { token: "nha cai".to_string(), score: 0.92 },
+                    TokenAttribution { token: "keo".to_string(), score: 0.84 },
+                    TokenAttribution { token: "xanh chin".to_string(), score: 0.78 },
+                ],
+                kill_chain: None,
                 anchor_rect: [520, 420, 900, 460],
                 win_rect: [100, 80, 1400, 900],
                 app_name: "Discord.exe".to_string(),
@@ -365,7 +470,7 @@ fn main() {
                 }
                 UserEvent::Ipc(body) => {
                     let tts_ref = tts.clone();
-                    let outcome = flyout.handle_ipc(&body, &state, &model, move |msg| {
+                    let outcome = flyout.handle_ipc(&body, &state, model.as_ref(), move |msg| {
                         tts_ref.speak(msg);
                     });
                     if let Some(ref mut t) = tray {
